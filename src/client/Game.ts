@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { FULL } from '../edition';
 import { Soundscape } from './Soundscape';
-import { voice } from '../audio/Voice';
+import { voice, dialog } from '../audio/Voice';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -14,7 +14,9 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { PLAY_MAPS } from '../data/maps';
 import { HEROES, HERO, PILOTS } from '../data/heroes';
-import { createMatch, createCampaign, createOnlineMatch, type Match, type OnlineSlot } from '../game/setup';
+import { createMatch, createCampaign, createOnlineMatch, createTutorial, type Match, type OnlineSlot } from '../game/setup';
+import type { GuideDialog } from '../game/tutorial';
+import { GuideMarkers } from '../render/GuideMarkers';
 import { bossCard } from '../campaign/Cinematic';
 import type { Director } from '../campaign/Director';
 import { ENEMIES, BOSSES, LEVEL } from '../campaign/data';
@@ -100,7 +102,7 @@ export interface StartOpts { mode: Mode; map: string; hero: string | null; squad
   setup?: (m: Match) => void; }
 
 /** modes whose camera is fixed (Overwatch 2 style): Normal matches in first person, Stadium in third person */
-const FIXED_VIEW: Partial<Record<string, 'first' | 'third'>> = { skirmish: 'first', stadium: 'third', quickplay: 'first', competitive: 'first', practice: 'first' };
+const FIXED_VIEW: Partial<Record<string, 'first' | 'third'>> = { skirmish: 'first', stadium: 'third', quickplay: 'first', competitive: 'first', practice: 'first', tutorial: 'first' };
 
 export class Game {
   renderer: THREE.WebGLRenderer;
@@ -180,6 +182,15 @@ export class Game {
   onExit: (() => void) | null = null;
   onPause: ((p: boolean) => void) | null = null;
   onEnd: (() => void) | null = null;
+  /** the Intro Guide's closing lines have played (Menu shows the result card) */
+  onGuideDone: (() => void) | null = null;
+  /** a screen over the running match wants the cursor (the guide's result card): losing the mouse doesn't pause */
+  cursorFree = false;
+  /** the Intro Guide's floor markers */
+  private guideMarks: GuideMarkers | null = null;
+  /** a match is loading: scripted dialog waits for it (the guide's first lines belong to the first frame, not the
+   *  loading screen) */
+  private starting = false;
 
   constructor(public host: HTMLElement, public settings: Settings) {
     const q = PRESETS[settings.preset];
@@ -207,7 +218,7 @@ export class Game {
     this.renderer.domElement.addEventListener('click', () => { sfx.unlock(); if (this.running && !this.paused && this.match?.player) this.input.lock(); });
     document.addEventListener('pointerlockchange', () => {
       // losing the mouse pauses the match - except in the Stadium Armory, which frees the cursor on purpose
-      if (!document.pointerLockElement && this.running && this.match?.player && !this.match.world.winner && !this.armory?.open && !this.rangeUI?.open) this.setPaused(true);
+      if (!document.pointerLockElement && this.running && this.match?.player && !this.match.world.winner && !this.armory?.open && !this.rangeUI?.open && !this.cursorFree) this.setPaused(true);
     });
     (window as any).__zu = { ...(window as any).__zu, game: this, sfx, voice };
     requestAnimationFrame(t => this.loop(t));
@@ -352,6 +363,10 @@ export class Game {
 
   async start(o: StartOpts) {
     this.stop();
+    this.starting = true;
+    try { await this.begin(o); } finally { this.starting = false; }
+  }
+  private async begin(o: StartOpts) {
     // hero GLB manifest + the animation clip library (public/anim; missing = fully procedural) before any view exists
     await Promise.all([loadManifest(), animLibrary(), FULL ? loadSurfaces() : null]);
     this.opts = o;
@@ -369,7 +384,10 @@ export class Game {
       this.clientSync = new FastClient(w, o.net.coop, e => this.handleEvent(e), camp ? LEVEL[o.map] : null);
     } else {
       const skill = o.skill ?? this.settings.difficulty;
-      this.match = o.mode === 'campaign'
+      // the Intro Guide talks through the dialog queue (Voice.ts): Minerva on the announcer bus, Yuzu on the voice bus
+      const io: GuideDialog = { say: (v, k, done) => dialog.push(v, k, { done }), chime: () => sfx.play('guide_ok') };
+      this.match = o.mode === 'tutorial' ? createTutorial(io)
+        : o.mode === 'campaign'
         ? createCampaign(o.map, o.squad ?? [{ hero: o.hero ?? 'tenkai', netId: 'local' }], this.settings.difficulty)
         : o.net?.slots ? createOnlineMatch(o.map, o.mode, o.net.slots, skill)
         : createMatch(o.map, o.mode, o.hero, skill);
@@ -417,6 +435,10 @@ export class Game {
       // a spar round puts you at your end: the camera turns with you, to face the opponent
       if (this.match.spar) this.match.spar.onPlace = a => { if (a === this.match?.player) { this.camYaw = this.input.yaw = a.yaw; this.camPitch = this.input.pitch = 0; } };
     }
+    if (this.match.guide) {
+      this.guideMarks = new GuideMarkers(this.scene);
+      this.match.guide.onDone = () => this.onGuideDone?.();
+    }
     this.buildComposer(); this.applySceneDetail();
     // first person: your rounds leave the viewmodel's gun(s) - right hand, or alternating hands for twin guns
     let hand = 1;
@@ -439,11 +461,11 @@ export class Game {
     this.running = true; this.paused = false; this.acc = 0;
     if (this.match.player) { this.camYaw = this.match.player.yaw; this.camPitch = 0; this.input.yaw = this.camYaw; this.input.pitch = 0; }
     sfx.unlock();
-    sfx.music(o.mode === 'training' ? 'zenith' : 'battle');
-    if (FULL) this.sound.start(w, this.match.player);
+    sfx.music(o.mode === 'training' || o.mode === 'tutorial' ? 'zenith' : 'battle');
+    this.sound.start(w, this.match.player, this.match.spar ?? null);
     if (this.match.player) this.input.lock();
   }
-  /** desktop edition: the match's soundscape (space, threat mix, loops, physics sounds, voice lines) */
+  /** the match's soundscape - desktop edition: space, threat mix, loops, physics sounds, voice lines; both: Minerva */
   sound = new Soundscape();
 
   /** what the last match preload did (for the e2e checks) */
@@ -660,7 +682,12 @@ export class Game {
 
   stop() {
     this.running = false;
-    if (FULL) this.sound.stop();
+    this.sound.stop();
+    // scripted dialog never outlives its screen: the guide's lines stop with its match, and a match started from the
+    // title (a deep link included) cuts Minerva's intro screen off
+    dialog.clear();
+    this.guideMarks?.dispose(this.scene); this.guideMarks = null;
+    this.cursorFree = false;
     this.armory?.hide();
     for (const v of this.views.values()) v.dispose();
     this.views.clear();
@@ -723,6 +750,7 @@ export class Game {
     }
     this.last = tms;
     if (dt > 0) this.fpsAvg += (1 / dt - this.fpsAvg) * 0.05;
+    if (!this.starting) dialog.tick(Math.min(0.1, dt));
     // dynamic render scale: the engine follows the GPU's measured load (src/engine/DynamicResolution.ts)
     if (this.engine.on && v.dynamicRes && this.running) {
       if (this.engine.updateDynRes(tms, v.fpsCap)) { this.dynScale = this.engine.dynres.scale; this.applyScale(); }
@@ -744,7 +772,7 @@ export class Game {
     const me = m.player;
     const online = !!(this.clientSync || this.hostSync);
     // ---- input
-    if (this.input.once('Escape') && me && !this.paused) this.setPaused(true);
+    if (this.input.once('Escape') && me && !this.paused && !this.cursorFree) this.setPaused(true);
     // Normal matches are first person and Stadium third person (as in Overwatch 2); elsewhere V toggles
     if (this.input.pressed('view') && !FIXED_VIEW[w.mode]) { this.settings.view = this.settings.view === 'third' ? 'first' : 'third'; }
     if (this.input.pressed('perf')) { const o = ['off', 'simple', 'advanced'] as const; this.settings.video.perfStats = o[(o.indexOf(this.settings.video.perfStats) + 1) % 3]; }
@@ -816,8 +844,9 @@ export class Game {
       else { v.group.position.set(a.pos.x, a.pos.y, a.pos.z); v.group.rotation.y = a.yaw; }
       if (a === me && this.view === 'first' && this.abilityCam < 0.08) v.group.visible = false;
     }
-    // heroes taken out of the world (the Hero Range / Spar Arena swapping their target): their bodies go too
-    if (this.rangeUI && this.views.size) { const ids = new Set(w.actors.map(a => a.id)); for (const [id, v] of this.views) if (!ids.has(id)) { this.scene.remove(v.group); v.dispose(); this.views.delete(id); } }
+    // heroes taken out of the world (the Hero Range / Spar Arena swapping their target, the guide's spent targets): their
+    // bodies go too
+    if ((this.rangeUI || m.guide) && this.views.size) { const ids = new Set(w.actors.map(a => a.id)); for (const [id, v] of this.views) if (!ids.has(id)) { this.scene.remove(v.group); v.dispose(); this.views.delete(id); } }
     // ---- first-person arms: rebuilt when the hero changes (mech <-> pilot), hidden while scoped, dead or in a boss intro
     // (a scope hides the viewmodel; an archer's Hawk Eye aims down the arrow with the bow still in view - Freja's Take Aim)
     const wantFp = !!me && me.alive && this.view === 'first' && (!me.sv.zoom || FP_STYLE[me.def.id]?.grip === 'bow') && !this.bossCam && this.abilityCam < 0.08;
@@ -837,9 +866,11 @@ export class Game {
     this.fx.update(dt * (this.paused ? 0 : this.timeScale), w, w.time);
     this.mapScene.update(w.time, w.point, viewer.team, w.packs, w.rules === 'push' ? w.push : null, this.camera.position, w.ultPacks);   // (the float hides while the camera is inside it)
     this.training?.update(w.time, vdt);
+    if (m.guide) this.guideMarks?.update(m.guide, w.time);
     this.updateCamera(dt, me);
     sfx.setListener(this.camera.position, this.camera.getWorldDirection(new THREE.Vector3()));
     if (FULL && !this.paused) this.sound.frame(w, me, this.camera, dt);
+    else if (!this.paused) this.sound.announcer(w, me);
     // ---- render
     this.engine.render(this.scene, () => { if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera); });
     if (this.fp && wantFp) {
@@ -852,6 +883,7 @@ export class Game {
     this.framesRendered++;
     this.hud.update(w, me, this.camera, w.time, this.settings.video.perfStats !== 'off' ? this.fpsAvg : 0, this.input.held('score'), this.spectateLabel());
     this.rangeUI?.update(me, w.time);
+    this.hud.guide(m.guide ?? null, me);
     if (this.settings.video.perfStats === 'advanced') {
       const ri = this.renderer.info, e = this.engine, es = e.on && this.composer;
       const pr = es ? Math.min(devicePixelRatio, 2) * quality(this.settings).pixelRatio * this.dynScale : this.renderer.getPixelRatio();

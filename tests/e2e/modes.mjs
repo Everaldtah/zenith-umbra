@@ -13,6 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (n, ok, info = '') => { if (!ok) fails++; console.log(`${ok ? 'PASS' : 'FAIL'} ${n}${info ? ' - ' + info : ''}`); };
 const click = async sel => { await p.waitForSelector(sel, { timeout: 30000 }); await p.click(sel); };
+await p.evaluateOnNewDocument(() => localStorage.setItem('zu.intro', 'done'));      // (past the Intro Guide's lock)
 await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 180000 });
 await p.waitForFunction(() => !!window.__zu?.menu, { timeout: 60000 });
 

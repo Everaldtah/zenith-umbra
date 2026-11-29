@@ -10,6 +10,8 @@ import { Director } from '../campaign/Director';
 import { HeroRange } from './herorange';
 import { Spar } from './spar';
 import { LEVEL, CAMPAIGN_HEROES } from '../campaign/data';
+import { mapFor } from '../data/maps';
+import { IntroGuide, GUIDE_HERO, GUIDE_START, type GuideDialog } from './tutorial';
 
 export interface Match {
   world: World; nav: Nav; player: Actor | null; bots: Bot[];
@@ -17,6 +19,8 @@ export interface Match {
   range?: HeroRange;
   /** Training Grounds (desktop edition): the Spar Arena - one-on-one against any hero in a sealed box */
   spar?: Spar;
+  /** the Intro Guide (tutorial.ts) */
+  guide?: IntroGuide;
 }
 
 export function createMatch(mapId: string, mode: Mode, playerHero: string | null, skill = 0.7): Match {
@@ -59,6 +63,24 @@ export function createMatch(mapId: string, mode: Mode, playerHero: string | null
   }
   if (mode === 'stadium') world.stadium = new Stadium(world);
   return { world, nav, player, bots };
+}
+
+/**
+ * The Intro Guide's match (mode `tutorial`): Yuzu alone on the Proving Grounds, built from the training map but none of
+ * the Training Grounds - no robots, no Hero Range / Spar consoles, no ultimate packs (the guide charges the ultimate
+ * itself and brings its own targets). `persist` marks the guide done (tutorial.ts markIntroDone by default).
+ */
+export function createTutorial(io: GuideDialog, persist?: () => void): Match & { guide: IntroGuide } {
+  const world = new World({ ...mapFor('training', FULL), ultPacks: [] }, 'tutorial');
+  const nav = new Nav(world.level);
+  world.nav = nav;
+  const player = world.addHero(GUIDE_HERO, 'zenith');
+  player.isPlayer = true;
+  const g = world.level.groundAt(GUIDE_START.x, GUIDE_START.z, 1);
+  player.pos = { x: GUIDE_START.x, y: Math.max(0, g > -Infinity ? g : 0), z: GUIDE_START.z };
+  player.yaw = player.input.yaw = GUIDE_START.yaw;
+  const guide = new IntroGuide(world, player, nav, io, persist);
+  return { world, nav, player, bots: [], guide };
 }
 
 /** a seat in an online match: a hero, a side, and who plays it ('local' = this machine, a peer id, '' = AI) */

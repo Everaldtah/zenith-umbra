@@ -6,6 +6,8 @@ import { FULL, DOWNLOAD_URL } from '../edition';
 import { loadCareer, saveCareer, rankOf, applyCompetitive, applyQuickPlay, skillFor, lobbyRating, ROLE_OF, TIER_COLOR, PLACEMENTS, type RankRole, type RankChange } from '../game/ranks';
 import { BASE } from '../render/Assets';
 import { sfx } from '../audio/Sfx';
+import { voice, dialog } from '../audio/Voice';
+import { introState, GUIDE_HERO } from '../game/tutorial';
 import type { Game } from './Game';
 import { saveSettings, IS_DESKTOP } from './Settings';
 import { SettingsScreen } from './SettingsUI';
@@ -28,6 +30,17 @@ type RolePick = RankRole | 'flex';
 const QUEUE_NAME: Record<Queue, string> = { quickplay: 'QUICK PLAY', competitive: 'COMPETITIVE', practice: 'AI QUICK MATCH' };
 const ROLE_NAME: Record<RolePick, string> = { tank: 'TANK', damage: 'DAMAGE', support: 'SUPPORT', flex: 'FLEX' };
 const ROLE_HERO: Record<RankRole, string> = { tank: 'tank', damage: 'dps', support: 'support' };
+/** the lock on a mode the Intro Guide hasn't opened yet */
+const LOCK = '<svg class="lk" viewBox="0 0 12 14" aria-hidden="true"><rect x="1" y="6" width="10" height="8" rx="1.5" fill="currentColor"/><path d="M3.5 6V4a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+/** Minerva's emblem: an original procedural hologram - concentric cyan rings turning slowly round a gold owl-eye glyph */
+const MINERVA_EMBLEM = `<svg class="mv-holo" viewBox="-100 -100 200 200" aria-hidden="true">
+  <g class="mv-r1" fill="none" stroke="#5ff2ff"><circle r="94" stroke-opacity=".3" stroke-width="1.2" stroke-dasharray="3 7"/><circle r="82" stroke-opacity=".65" stroke-width="2.2" stroke-dasharray="46 12 6 12"/></g>
+  <g class="mv-r2" fill="none" stroke="#5ff2ff"><circle r="68" stroke-opacity=".45" stroke-width="1"/><circle r="61" stroke-opacity=".8" stroke-width="3" stroke-dasharray="2 9"/></g>
+  <circle r="50" fill="rgba(95,242,255,.08)" stroke="#5ff2ff" stroke-width="1.4"/>
+  <g class="mv-owl" fill="none" stroke="#ffd23f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-40 -24 L-19 -15 L0 -22 L19 -15 L40 -24"/><circle cx="-19" cy="-2" r="13"/><circle cx="19" cy="-2" r="13"/>
+    <circle cx="-19" cy="-2" r="4.5" fill="#ffd23f"/><circle cx="19" cy="-2" r="4.5" fill="#ffd23f"/><path d="M-6 13 L0 24 L6 13"/></g>
+</svg>`;
 const DIFFS: [string, number, string][] = [['RECRUIT', 0.4, 'Relaxed bots: slower aim, slower reactions.'], ['VETERAN', 0.62, 'A fair fight.'], ['ELITE', 0.8, 'Sharp aim, quick ability use.'], ['LEGEND', 0.95, 'Top-tier bots that punish every mistake.']];
 /** a rank emblem: a faceted gem in the tier colour with the division numeral */
 export function emblem(rating: number, games: number, size = 64) {
@@ -51,12 +64,19 @@ export class Menu {
 
   /** PLAY ONLINE: the online lobby, matchmaking, hero select and online results */
   online: OnlineUI;
+  /** Minerva's intro screen shows once per launch while the Intro Guide is locked */
+  private introShown = false;
+  /** the guide was just finished: on the title Minerva announces what opened, once */
+  private unlockedLine = false;
+  /** the match modes wait for the Intro Guide (tutorial.ts: new players; existing careers are grandfathered) */
+  get locked() { return introState() === 'new'; }
 
   constructor(public host: HTMLElement, public game: Game) {
     this.online = new OnlineUI({ root: this.root, game, show: html => this.show(html), close: () => this.close(), title: () => this.title(), emblem, name: () => this.name() });
     host.append(this.root);
     game.onPause = p => p ? this.pause() : this.close();
     game.onEnd = () => this.results();
+    game.onGuideDone = () => this.guideResults();
     game.onExit = () => { this.abandon(); game.stop(); this.title(); };
     (window as any).__zu = { ...(window as any).__zu, openSwap: () => this.heroSelect(true), menu: this };
     this.root.addEventListener('mouseover', e => { if ((e.target as HTMLElement).closest('button,.hc')) sfx.play('ui_hover'); });
@@ -75,25 +95,28 @@ export class Menu {
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && !matchMedia('(pointer:fine)').matches);
     const c = loadCareer();
     const best = (['tank', 'damage', 'support'] as RankRole[]).map(r => c.roles[r]).sort((a, b) => b.rating * (b.games >= PLACEMENTS ? 1 : 0) - a.rating * (a.games >= PLACEMENTS ? 1 : 0))[0];
+    const L = this.locked, b = this.lockable(L);
     this.show(`<div class="title">
       <div class="bg" style="background-image:url(${BASE}img/map_hanabi.webp)"></div>
       <div class="logo"><span class="z">ZENITH</span><i>//</i><span class="u">UMBRA</span></div>
       <p class="tag">Eleven heroes. Two oaths. One eclipse.</p>
       ${mobile ? '<p class="warn">ZENITH//UMBRA needs a PC with a keyboard and mouse.</p>' : ''}
       <div class="btns two">
-        <button data-m="online" class="primary">PLAY ONLINE <small>with other players</small></button>
-        <button data-q="quickplay" class="primary">QUICK PLAY</button>
-        <button data-q="competitive">COMPETITIVE <small>${rankOf(best.rating, best.games).label}</small></button>
-        <button data-q="practice">AI QUICK MATCH</button>
-        <button data-m="stadium">STADIUM</button>
-        <button data-m="campaign">CAMPAIGN · STARFALL</button>
-        <button data-m="training">TRAINING GROUNDS</button>
+        ${L ? '<button data-m="guide" class="primary guidebtn">INTRO GUIDE · WITH MINERVA <small>start here - it opens every mode</small></button>' : ''}
+        ${b('data-m="online"', 'PLAY ONLINE', 'with other players', true)}
+        ${b('data-q="quickplay"', 'QUICK PLAY', '', true)}
+        ${b('data-q="competitive"', 'COMPETITIVE', rankOf(best.rating, best.games).label)}
+        ${b('data-q="practice"', 'AI QUICK MATCH')}
+        ${b('data-m="stadium"', 'STADIUM')}
+        ${b('data-m="campaign"', 'CAMPAIGN · STARFALL')}
+        ${b('data-m="training"', 'TRAINING GROUNDS')}
         <button data-m="career">CAREER PROFILE</button>
         <button data-m="heroes">HERO VIEWER &amp; SKINS</button>
-        <button data-m="spectate">WATCH AI VS AI</button>
-        <button data-m="aitest">AI TEST LAB</button>
+        ${b('data-m="spectate"', 'WATCH AI VS AI')}
+        ${b('data-m="aitest"', 'AI TEST LAB')}
         <button data-m="settings">SETTINGS</button>
         ${IS_DESKTOP ? '<button data-m="quit">QUIT</button>' : `<a class="btnlink" href="${BASE}index.html">ABOUT THE GAME</a>`}
+        ${L ? '' : '<button data-m="guide">REPLAY INTRO GUIDE</button>'}
       </div>
       <div class="ver">Full edition${IS_DESKTOP ? ' · Desktop · GPU accelerated' : ' · dev'} · quality ${this.game.settings.preset.toUpperCase()}</div>
     </div>`);
@@ -106,27 +129,107 @@ export class Menu {
       if (m === 'campaign') return this.campaign();
       if (m === 'career') return this.career();
       if (m === 'online') return this.online.open();
+      if (m === 'guide') return this.startGuide();
       this.queue = null;
       this.mode = m as Mode;
       if (m === 'spectate' || m === 'aitest') return this.mapSelect();
       this.heroSelect(false);
     });
+    this.afterTitle(L);
+  }
+
+  /** a title-menu button that the Intro Guide keeps locked until it is done (dimmed, a lock, the reason) */
+  private lockable(locked: boolean) {
+    return (attr: string, label: string, sub = '', primary = false) => locked
+      ? `<button ${attr} class="locked">${label} <small>${LOCK}Complete the Intro Guide</small></button>`
+      : `<button ${attr}${primary ? ' class="primary"' : ''}>${label}${sub ? ` <small>${sub}</small>` : ''}</button>`;
+  }
+  /** the title's Intro Guide parts: locked buttons answer (Minerva + a toast), Minerva's intro screen on the first
+   *  launch, her "unlocked" line after the guide */
+  private afterTitle(locked: boolean) {
+    this.root.querySelectorAll<HTMLButtonElement>('button.locked').forEach(b => b.onclick = () => {
+      voice.announce('intro_locked');
+      this.toast('Complete the Intro Guide with Minerva to unlock this mode.');
+    });
+    if (locked && !this.introShown) this.minervaIntro();
+    if (this.unlockedLine) { this.unlockedLine = false; setTimeout(() => voice.announce('unlocked'), 500); }
+  }
+  private toast(text: string) {
+    const t = this.root.querySelector('.title'); if (!t) return;
+    t.querySelector('.toast')?.remove();
+    const e = h(`<div class="toast">${LOCK}${text}</div>`);
+    t.append(e);
+    setTimeout(() => e.classList.add('out'), 2600); setTimeout(() => e.remove(), 3200);
+  }
+
+  /**
+   * Minerva's intro screen (first launch, while the guide is locked): her emblem with voice bars that move while she
+   * speaks, her name, and the line typed out as she says it - intro_hello, then intro_welcome.
+   */
+  private minervaIntro() {
+    this.introShown = true;
+    const t = this.root.querySelector('.title'); if (!t) return;
+    const ov = h(`<div class="minerva"><div class="mv-card">
+      <div class="mv-emblem">${MINERVA_EMBLEM}<div class="mv-bars">${'<i></i>'.repeat(9)}</div></div>
+      <div class="mv-text"><h2>MINERVA</h2><small>TACTICAL INTELLIGENCE · ZENITH</small><p class="mv-line"></p>
+        <div class="mv-btns"><button class="primary go">BEGIN INTRO GUIDE</button><button class="later">LATER</button></div></div>
+    </div></div>`);
+    t.append(ov);
+    const line = ov.querySelector('.mv-line') as HTMLElement, emb = ov.querySelector('.mv-emblem') as HTMLElement;
+    let timer = 0;
+    const say = (text: string, secs: number) => {
+      clearInterval(timer); emb.classList.add('speaking');
+      let i = 0; line.textContent = '';
+      timer = window.setInterval(() => { line.textContent = text.slice(0, ++i); if (i >= text.length) clearInterval(timer); }, Math.max(12, secs * 1000 * 0.92 / Math.max(1, text.length)));
+    };
+    const quiet = () => emb.classList.remove('speaking');
+    const end = () => { clearInterval(timer); dialog.clear(); };
+    // (her voice needs the audio running: until the first click a browser keeps it suspended, and she is read instead)
+    sfx.unlock();
+    dialog.clear();
+    dialog.push('announcer', 'intro_hello', { onStart: say, done: quiet });
+    dialog.push('announcer', 'intro_welcome', { onStart: say, done: quiet });
+    (ov.querySelector('.go') as HTMLElement).onclick = () => { end(); this.startGuide(); };
+    (ov.querySelector('.later') as HTMLElement).onclick = () => { end(); ov.remove(); };
+  }
+
+  /** the Intro Guide (mode tutorial: Yuzu on the Proving Grounds, tutorial.ts) */
+  async startGuide() {
+    dialog.clear();
+    this.queue = null;
+    this.show(`<div class="loading"><div class="bg" style="background-image:url(${BASE}img/map_training.webp)"></div><h2>INTRO GUIDE</h2><p>Zenith Academy Proving Grounds · with Minerva and Yuzu, the Dawnshot</p><div class="spin"></div>
+      <p class="tips">Click the game to capture the mouse · Esc pauses · the card at the top of the screen shows your keys</p></div>`);
+    await this.game.start({ mode: 'tutorial', map: 'training', hero: GUIDE_HERO });
+    setTimeout(() => this.close(), 600);
+  }
+  /** the guide's end: the result card over the Proving Grounds; CONTINUE goes back to the (now open) title */
+  private guideResults() {
+    const g = this.game;
+    g.cursorFree = true; g.input.unlock();
+    // (the web edition's own modes: the full game's line names modes it doesn't have, so it isn't said there)
+    this.show(`<div class="pause results guide-res"><h2 class="win">INTRO GUIDE COMPLETE</h2>
+      <p class="sres">${FULL ? 'Quick Play, Competitive, Stadium and the Campaign are unlocked' : 'Play vs AI and the Training Grounds are unlocked'}</p>
+      <div class="btns"><button class="primary cont">CONTINUE</button></div></div>`);
+    (this.root.querySelector('.cont') as HTMLElement).onclick = () => { g.stop(); this.unlockedLine = FULL; this.title(); };
   }
 
   /** the web edition: a light demo, and the way to the full game */
   liteTitle() {
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && !matchMedia('(pointer:fine)').matches);
+    const L = this.locked, b = this.lockable(L);
     this.show(`<div class="title">
       <div class="bg" style="background-image:url(${BASE}img/map_amatsu.webp)"></div>
       <div class="logo"><span class="z">ZENITH</span><i>//</i><span class="u">UMBRA</span></div>
       <p class="tag">Ten heroes. Two oaths. One eclipse.</p>
       ${mobile ? '<p class="warn">ZENITH//UMBRA needs a PC with a keyboard and mouse.</p>' : ''}
       <div class="btns">
-        <button data-m="skirmish" class="primary">PLAY VS AI <small>web demo</small></button>
-        <button data-m="training">TRAINING GROUNDS</button>
+        ${L ? '<button data-m="guide" class="primary guidebtn">INTRO GUIDE · WITH MINERVA <small>start here</small></button>' : ''}
+        ${b('data-m="skirmish"', 'PLAY VS AI', 'web demo', true)}
+        ${b('data-m="training"', 'TRAINING GROUNDS')}
         <button data-m="heroes">HERO VIEWER</button>
         <button data-m="settings">SETTINGS</button>
         <a class="btnlink" href="${BASE}index.html">ABOUT THE GAME</a>
+        ${L ? '' : '<button data-m="guide">REPLAY INTRO GUIDE</button>'}
       </div>
       <div class="full">
         <h3>THE FULL GAME IS ON WINDOWS</h3>
@@ -141,10 +244,12 @@ export class Menu {
       const m = b.dataset.m!;
       if (m === 'settings') return this.settings(() => this.title());
       if (m === 'heroes') return this.viewer();
+      if (m === 'guide') return this.startGuide();
       this.queue = null;
       this.mode = m as Mode;
       this.heroSelect(false);
     });
+    this.afterTitle(L);
   }
 
   // ================================================================ queues (desktop edition)
@@ -199,7 +304,7 @@ export class Menu {
       if (cancelled) return;
       t += 0.25; tm.textContent = `0:${String(Math.floor(t)).padStart(2, '0')}`;
       if (t < need) { setTimeout(tick, 250); return; }
-      sfx.play('announce');
+      sfx.play('announce'); voice.announce('match_found');
       this.show(`<div class="loading find found"><div class="bg" style="background-image:url(${BASE}img/map_${this.map}.webp)"></div>
         <p class="mf">MATCH FOUND</p><h2>${m.name}</h2><p class="obj">${m.objective === 'push' ? 'MIKOSHI RUSH · push the festival float through the enemy gate' : 'CONTROL · best of 3 rounds on the capture point'}</p>
         <p>${m.story}</p><p class="tips">Lobby rating ≈ ${rankOf(this.opp, PLACEMENTS).label} · WASD move · SPACE jump · LMB / RMB fire · SHIFT / E abilities · Q ultimate · F swoop (Mirei) · TAB stats</p></div>`);
@@ -265,6 +370,7 @@ export class Menu {
   }
 
   heroSelect(swap = false, browse = false) {
+    if (!swap && !browse) voice.announce('hero_select');
     const roleOk = (x: HeroDef) => !this.queue || this.role === 'flex' || x.role === ROLE_HERO[this.role as RankRole];
     const team = (t: string) => HEROES.filter(x => x.team === t && roleOk(x)).map(x => this.heroCard(x)).join('');
     if (!roleOk(HERO[this.hero])) this.hero = HEROES.find(roleOk)!.id;
@@ -311,6 +417,7 @@ export class Menu {
   }
 
   async launch() {
+    if (this.mode === 'tutorial') return this.startGuide();
     if (this.mode === 'campaign') return this.playLevel(LEVEL[this.map] ? this.map : LEVELS[0].id, [{ hero: this.hero, netId: 'local' }]);
     const map = this.mode === 'training' ? 'training' : this.map;
     const m = MAP.get(map);
@@ -458,7 +565,7 @@ export class Menu {
       <button class="primary res">RESUME</button>
       ${this.game.match?.world.mode === 'training' ? '<button class="swap">SWITCH HERO</button>' : ''}
       ${this.game.rangeUI ? '<button class="range">HERO RANGE · SPAR ARENA</button>' : ''}
-      <button class="set">SETTINGS</button><button class="quit">QUIT TO MENU</button></div>
+      <button class="set">SETTINGS</button><button class="quit">${this.game.match?.world.mode === 'tutorial' ? 'LEAVE INTRO GUIDE' : 'QUIT TO MENU'}</button></div>
       <p class="tips">Click the game to capture the mouse · Esc pauses</p></div>`);
     (this.root.querySelector('.res') as HTMLElement).onclick = () => { this.close(); this.game.setPaused(false); };
     const sw = this.root.querySelector<HTMLElement>('.swap'); if (sw) sw.onclick = () => this.heroSelect(true);

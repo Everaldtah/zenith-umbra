@@ -1,7 +1,7 @@
 // In-match HUD (DOM overlay): health, abilities, ult, ammo, objective, kill feed, counter callouts, damage numbers,
 // enemy health bars, scoreboard.
 import * as THREE from 'three';
-import { bindsFor, keyShort, type Action, type Reticle, type Settings } from './Settings';
+import { bindsFor, keyName, keyShort, type Action, type Reticle, type Settings } from './Settings';
 import { drawReticle } from './SettingsUI';
 
 /** the default reticle per weapon kind (Overwatch 2's stock look, sized for a 1080p HUD: thin lines, a dark outline, a
@@ -25,10 +25,11 @@ import { QUICK_MELEE } from '../game/weapons';
 import { BASE } from '../render/Assets';
 import { FULL } from '../edition';
 import { ROUNDS_TO_WIN } from '../game/World';
+import type { IntroGuide } from '../game/tutorial';
 
 /** hero-specific lines on the Tab screen (Overwatch 2 shows each hero's own numbers) */
 const HERO_STAT: Record<string, string> = { swoops: 'Starwing Swoops', ignites: 'Enemies Ignited', volatile: 'Volatile Crits', roar: 'Crowd-Roar Health', packs: 'Health Packs Used', healAssists: 'Healing Assists', bassdrop: 'Allies Bass-Dropped' };
-const QNAME: Record<string, string> = { quickplay: 'QUICK PLAY', competitive: 'COMPETITIVE', practice: 'AI QUICK MATCH', skirmish: 'PLAY VS AI', spectate: 'WATCH', aitest: 'AI LAB' };
+const QNAME: Record<string, string> = { quickplay: 'QUICK PLAY', competitive: 'COMPETITIVE', practice: 'AI QUICK MATCH', skirmish: 'PLAY VS AI', spectate: 'WATCH', aitest: 'AI LAB', tutorial: 'INTRO GUIDE' };
 
 const el = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
 
@@ -52,6 +53,8 @@ export class Hud {
   private portrait = el('div', 'portrait');
   private flight = el('div', 'flight');
   private subs = el('div', 'subs');
+  private guideEl = el('div', 'guide');
+  private guideKey = '';
   private opt: Settings | null = null;
   private numPool: { e: HTMLElement; born: number; pos: THREE.Vector3; vy: number }[] = [];
   private barEls = new Map<number, HTMLElement>();
@@ -61,8 +64,9 @@ export class Hud {
   onUltReady: (() => void) | null = null;
 
   constructor(parent: HTMLElement) {
-    this.root.append(this.bars, this.nums, this.cross, this.hitmark, this.hp, this.portrait, this.abil, this.ultEl, this.ammo, this.flight, this.obj, this.feed, this.callout, this.banner, this.status, this.board, this.fps, this.subs);
+    this.root.append(this.bars, this.nums, this.cross, this.hitmark, this.hp, this.portrait, this.abil, this.ultEl, this.ammo, this.flight, this.obj, this.feed, this.callout, this.banner, this.status, this.board, this.fps, this.subs, this.guideEl);
     parent.append(this.root);
+    this.guideEl.style.display = 'none';
   }
   show(v: boolean) { this.root.style.display = v ? '' : 'none'; }
 
@@ -70,6 +74,7 @@ export class Hud {
   applySettings(s: Settings) {
     this.opt = s;
     this.lastHero = '';                  // rebuild the ability bar: its key labels follow the bindings
+    this.guideKey = '';                  // (and the guide's card its key chips)
     const g = s.gameplay;
     for (const e of [this.hp, this.portrait, this.abil, this.ultEl, this.ammo, this.flight, this.obj, this.feed, this.status, this.callout]) {
       (e.style as any).zoom = String(g.hudScale); e.style.opacity = String(g.hudOpacity);
@@ -119,7 +124,8 @@ export class Hud {
   /** a voice line's subtitle (Accessibility > Subtitles filters by category) */
   subtitle(name: string, color: string, text: string, cat: string, secs: number) {
     const lv = this.opt?.access.subtitles ?? 'critical';
-    const show = lv === 'all' || (lv === 'conversations' && cat !== 'exert' && cat !== 'pain') || (lv === 'critical' && (cat === 'critical' || cat === 'announcer'));
+    // (the Intro Guide's dialog is its teaching: shown unless subtitles are off)
+    const show = lv === 'all' || (lv === 'conversations' && cat !== 'exert' && cat !== 'pain') || (lv === 'critical' && (cat === 'critical' || cat === 'announcer')) || (lv !== 'none' && cat === 'guide');
     if (!show || !text) return;
     const d = el('div', '', `${name ? `<b style="--c:${color}">${name}:</b>` : ''}${text}`);
     this.subs.append(d);
@@ -271,7 +277,7 @@ export class Hud {
       this.obj.innerHTML = `<div class="push"><div class="trk"><i class="c"></i><i class="bu" style="left:${x(M.best[my] * toward(my))}%"></i><i class="bt" style="left:${x(-M.best[them] * toward(my))}%"></i>
         <b class="fl ${M.contested ? 'con' : M.owner ? (M.owner === my ? 'us' : 'them') : ''}" style="left:${x(M.d)}%"></b></div>
         <div class="mid">MIKOSHI RUSH<small>${st} · ${fmtTime(left)} · YOU ${Math.round(M.best[my])}m / THEM ${Math.round(M.best[them])}m</small></div></div>`;
-    } else if (w.mode !== 'training') {
+    } else if (w.mode !== 'training' && w.mode !== 'tutorial') {
       const P = w.point, my = me?.team ?? 'zenith';
       const unlock = Math.max(0, P.unlockAt - t);
       const capTxt = P.contested ? 'CONTESTED' : P.capTeam ? `${P.capTeam === my ? 'CAPTURING' : 'LOSING'} ${P.capture.toFixed(0)}%` : P.owner ? (P.owner === my ? 'HOLDING' : 'ENEMY HOLDS') : 'NEUTRAL';
@@ -279,7 +285,8 @@ export class Hud {
       this.obj.innerHTML = `<div class="side us"><i style="width:${mine}%"></i><b>${mine.toFixed(0)}%</b></div>
         <div class="mid ${P.owner ? (P.owner === my ? 'us' : 'them') : ''}">${unlock > 0 ? `POINT OPENS ${unlock.toFixed(0)}` : capTxt}<small>${fmtTime(Math.max(0, w.timeLimit - t))}</small></div>
         <div class="side them"><i style="width:${theirs}%"></i><b>${theirs.toFixed(0)}%</b></div>`;
-    } else this.obj.innerHTML = `<div class="mid">TRAINING GROUNDS <small>H: switch hero${FULL ? ' · G: hero range & spar · V: first / third person' : ''} · Esc: menu</small></div>`;
+    } else if (w.mode === 'tutorial') this.obj.innerHTML = '';             // (the guide's card takes the top of the screen)
+    else this.obj.innerHTML = `<div class="mid">TRAINING GROUNDS <small>H: switch hero${FULL ? ' · G: hero range & spar · V: first / third person' : ''} · Esc: menu</small></div>`;
     // overhead bars (enemies + allies), projected
     const seen = new Set<number>();
     const v = new THREE.Vector3();
@@ -348,6 +355,31 @@ export class Hud {
     const banner = w.winner ? `<h2 class="${w.winner === my ? 'win' : 'loss'}">${w.winner === my ? 'VICTORY' : 'DEFEAT'}</h2>` : '';
     void t;
     return banner + head + `<div class="teams">${table(my, my === 'zenith' ? 'ZENITH VANGUARD' : 'UMBRA SYNDICATE')}${table(them, them === 'zenith' ? 'ZENITH VANGUARD' : 'UMBRA SYNDICATE')}</div>` + mine;
+  }
+
+  /**
+   * The Intro Guide's card (top centre): INTRO GUIDE · n/12, the step's title, its instruction with the player's own keys
+   * as key chips (the bindings, the hero's own set first) and the hero's own ability names, and what it counts.
+   */
+  guide(g: IntroGuide | null, me: Actor | null) {
+    const c = g?.card();
+    if (!c || !me) { if (this.guideEl.style.display !== 'none') { this.guideKey = ''; this.guideEl.style.display = 'none'; } return; }
+    const prog = c.progress;
+    const key = `${c.n}|${c.done}|${typeof prog === 'number' ? prog.toFixed(2) : prog ? `${prog.n}/${prog.of}` : ''}`;
+    if (key === this.guideKey) return;
+    this.guideKey = key;
+    const d = me.def, S = d.secondary, hero = d.id;
+    const code = (a: Action) => bindsFor(this.opt!, hero, a)[0];
+    const chip = (a: Action) => { const k = this.opt ? code(a) : ''; return `<kbd>${k ? (/^(Mouse|Wheel)/.test(k) ? keyShort(k) : keyName(k)) : a.toUpperCase()}</kbd>`; };
+    // a tap of the key Ability 1 shares with Sprint casts it (Input.ts): said only while they do share one
+    const shared = !!this.opt && bindsFor(this.opt, hero, 'sprint').includes(code('a1'));
+    const names: Record<string, string> = { 'alt:name': isAbility(S) ? S.name : 'secondary fire', 'a1:name': d.ability1.name, 'a2:name': d.ability2.name, 'ult:name': d.ult.name,
+      'a1:sprint': shared ? ' Holding it sprints instead.' : '' };
+    const text = c.step.text.replace(/\{([a-z0-9:]+)\}/g, (_, k: string) => k in names ? names[k] : chip(k as Action));
+    const bar = typeof prog === 'number' ? `<div class="gbar"><i style="width:${(prog * 100).toFixed(0)}%"></i></div>` : prog ? `<b class="gn">${prog.n}/${prog.of}</b>` : '';
+    this.guideEl.className = 'guide' + (c.done ? ' ok' : '');
+    this.guideEl.style.display = '';
+    this.guideEl.innerHTML = `<small>INTRO GUIDE · ${c.n}/${c.of}</small><h4>${c.step.title}</h4><p>${text}</p>${bar}`;
   }
 
   event(e: GameEvent, me: Actor | null, now: number) {

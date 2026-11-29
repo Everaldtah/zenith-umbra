@@ -13,7 +13,7 @@ const check = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) f
 const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--use-angle=d3d11', '--window-size=1280,720'], defaultViewport: { width: 1280, height: 720 } });
 const p = await b.newPage();
 p.on('pageerror', e => console.log('pageerror', e.stack ?? e.message));
-await p.evaluateOnNewDocument(() => { localStorage.setItem('zu-settings-v1', JSON.stringify({ preset: 'low' })); localStorage.setItem('zu-name', 'Solo'); });
+await p.evaluateOnNewDocument(() => { localStorage.setItem('zu-settings-v1', JSON.stringify({ preset: 'low' })); localStorage.setItem('zu-name', 'Solo'); localStorage.setItem('zu.intro', 'done'); });   // (past the Intro Guide's lock)
 await p.goto(`${base}play.html?story=0`, { waitUntil: 'domcontentloaded' });
 await sleep(2500);
 await p.evaluate(() => window.__zu.menu.online.open());

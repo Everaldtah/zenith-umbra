@@ -19,7 +19,8 @@ async function open(name) {
   const p = await b.newPage();
   p.on('pageerror', e => { if (!/Pointer Lock|pointer lock/.test(e.message)) console.log(name, 'pageerror', e.stack ?? e.message); });
   // three copies of the game share one PC here: low graphics keep every simulation at full speed
-  await p.evaluateOnNewDocument(() => { localStorage.setItem('zu-settings-v1', JSON.stringify({ preset: 'low', showFps: true })); });
+  // (past the Intro Guide's lock: these players have done it)
+  await p.evaluateOnNewDocument(() => { localStorage.setItem('zu-settings-v1', JSON.stringify({ preset: 'low', showFps: true })); localStorage.setItem('zu.intro', 'done'); });
   p.on('dialog', d => { console.log(name, 'dialog', d.message()); d.dismiss(); });
   await p.goto(`${base}play.html?story=0`, { waitUntil: 'domcontentloaded' });
   await p.evaluate(n => { localStorage.setItem('zu-name', n); localStorage.removeItem('zu-profile-v1'); }, name);
