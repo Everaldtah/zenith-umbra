@@ -740,7 +740,20 @@
    "thanks": 2,
    "ult": 1,
    "ult_ally": 1,
-   "ult_ready": 1
+   "ult_ready": 1,
+   "tut_a1_ok": 1,
+   "tut_a2_ok": 1,
+   "tut_alt_ok": 1,
+   "tut_bye": 1,
+   "tut_final": 1,
+   "tut_final_ok": 1,
+   "tut_hello": 1,
+   "tut_jump_ok": 1,
+   "tut_look_ok": 1,
+   "tut_obj_ok": 1,
+   "tut_shoot_ok": 1,
+   "tut_sprint_ok": 1,
+   "tut_ult_ok": 1
   },
   "hibiki": {
    "a2": 2,
@@ -991,27 +1004,77 @@
    "ult_ready": 1
   },
   "announcer": {
-   "count_1": 1,
-   "count_2": 1,
+   "hero_select": 2,
+   "match_start": 3,
+   "point_soon": 1,
+   "count_10": 1,
+   "count_5": 1,
+   "count_4": 1,
    "count_3": 1,
-   "defeat": 1,
-   "float_contested": 1,
-   "float_enemy": 1,
-   "float_moving": 1,
-   "float_unlock": 1,
-   "match_start": 1,
-   "overtime": 1,
-   "point_lost": 1,
-   "point_open": 1,
-   "point_taken": 1,
+   "count_2": 1,
+   "count_1": 1,
+   "point_open": 2,
+   "we_capture": 2,
+   "they_capture": 2,
+   "point_contested": 2,
+   "point_taken": 2,
+   "point_lost": 2,
+   "overtime": 2,
+   "round_won": 2,
+   "round_lost": 2,
+   "round_draw": 1,
    "round_2": 1,
    "round_3": 1,
-   "round_lost": 1,
-   "round_won": 1,
-   "they_capture": 1,
+   "match_point_us": 1,
+   "match_point_them": 1,
+   "one_minute": 1,
    "thirty": 1,
-   "victory": 1,
-   "we_capture": 1
+   "victory": 3,
+   "defeat": 3,
+   "draw": 1,
+   "float_unlock": 1,
+   "float_moving": 2,
+   "float_enemy": 2,
+   "float_contested": 1,
+   "float_checkpoint": 1,
+   "float_lead_us": 1,
+   "float_lead_them": 1,
+   "armory_open": 2,
+   "round_start": 2,
+   "camp_start": 1,
+   "camp_fight": 1,
+   "camp_boss": 2,
+   "camp_victory": 1,
+   "camp_wipe": 1,
+   "training_welcome": 1,
+   "spar_start": 1,
+   "spar_won": 1,
+   "spar_lost": 1,
+   "match_found": 1,
+   "player_joined": 1,
+   "player_left": 1,
+   "potg": 1,
+   "intro_hello": 1,
+   "intro_welcome": 1,
+   "intro_locked": 1,
+   "tut_start": 1,
+   "tut_look": 1,
+   "tut_move": 1,
+   "tut_sprint": 1,
+   "tut_jump": 1,
+   "tut_shoot": 1,
+   "tut_alt": 1,
+   "tut_a1": 1,
+   "tut_a2": 1,
+   "tut_ult": 1,
+   "tut_melee": 1,
+   "tut_obj": 1,
+   "tut_final": 1,
+   "tut_down": 1,
+   "tut_good": 3,
+   "tut_hint": 2,
+   "tut_complete": 1,
+   "unlocked": 1
   }
  },
  "banks": {
@@ -1448,6 +1511,45 @@
    ],
    "ult_ready": [
     "A hundred suns, locked and loaded!"
+   ],
+   "tut_a1_ok": [
+    "Ooh, that one's my favourite."
+   ],
+   "tut_a2_ok": [
+    "Nothing hides from the dawn."
+   ],
+   "tut_alt_ok": [
+    "Bullseye. From way back here, too!"
+   ],
+   "tut_bye": [
+    "See you out there, recruit! Save me a spot on the point."
+   ],
+   "tut_final": [
+    "Stay with me. We've totally got this!"
+   ],
+   "tut_final_ok": [
+    "That's all of them! Told you you'd be great."
+   ],
+   "tut_hello": [
+    "Volunteered is a strong word! Hi, new recruit. Stick with me, this is the fun part."
+   ],
+   "tut_jump_ok": [
+    "Up and over! Never gets old."
+   ],
+   "tut_look_ok": [
+    "Pretty, right? Okay, let's go!"
+   ],
+   "tut_obj_ok": [
+    "Point's ours! Nobody touches it."
+   ],
+   "tut_shoot_ok": [
+    "Three for three! Did you see that?"
+   ],
+   "tut_sprint_ok": [
+    "Woo! Feel that wind!"
+   ],
+   "tut_ult_ok": [
+    "Now that is a light show!"
    ]
   },
   "hibiki": {
@@ -2300,44 +2402,74 @@
    ]
   },
   "announcer": {
-   "count_1": [
-    "One."
+   "hero_select": [
+    "Choose your hero.",
+    "Assemble your team. Choose carefully."
    ],
-   "count_2": [
-    "Two."
+   "match_start": [
+    "Prepare for combat.",
+    "Combat systems online. Prepare to engage.",
+    "All units, stand by. The match is about to begin."
+   ],
+   "point_soon": [
+    "The objective unlocks in ten seconds."
+   ],
+   "count_10": [
+    "Ten."
+   ],
+   "count_5": [
+    "Five."
+   ],
+   "count_4": [
+    "Four."
    ],
    "count_3": [
     "Three."
    ],
-   "defeat": [
-    "Defeat."
+   "count_2": [
+    "Two."
    ],
-   "float_contested": [
-    "The Mikoshi is contested."
-   ],
-   "float_enemy": [
-    "The enemy is pushing the Mikoshi."
-   ],
-   "float_moving": [
-    "The Mikoshi is moving."
-   ],
-   "float_unlock": [
-    "The Mikoshi rises. Push it through the enemy gate."
-   ],
-   "match_start": [
-    "Prepare for combat."
-   ],
-   "overtime": [
-    "Overtime!"
-   ],
-   "point_lost": [
-    "We have lost the objective."
+   "count_1": [
+    "One."
    ],
    "point_open": [
-    "The objective is now open."
+    "The objective is now open.",
+    "Objective unlocked. Move in."
+   ],
+   "we_capture": [
+    "We are capturing the objective.",
+    "Capturing the objective. Hold your ground."
+   ],
+   "they_capture": [
+    "The enemy is capturing the objective.",
+    "Enemy capturing the objective. Push them off."
+   ],
+   "point_contested": [
+    "The objective is contested.",
+    "Contested. Clear the point."
    ],
    "point_taken": [
-    "Objective secured."
+    "Objective secured.",
+    "We have the objective."
+   ],
+   "point_lost": [
+    "We have lost the objective.",
+    "Objective lost. Take it back."
+   ],
+   "overtime": [
+    "Overtime!",
+    "Overtime. Do not let go now."
+   ],
+   "round_won": [
+    "We take the round.",
+    "We take the round. Well played."
+   ],
+   "round_lost": [
+    "Round lost.",
+    "Round lost. Shake it off."
+   ],
+   "round_draw": [
+    "Round drawn."
    ],
    "round_2": [
     "Round two."
@@ -2345,23 +2477,167 @@
    "round_3": [
     "Final round."
    ],
-   "round_lost": [
-    "Round lost."
+   "match_point_us": [
+    "Match point. One more round."
    ],
-   "round_won": [
-    "Round won."
+   "match_point_them": [
+    "Enemy match point. Hold the line."
    ],
-   "they_capture": [
-    "The enemy is capturing the objective."
+   "one_minute": [
+    "One minute remaining."
    ],
    "thirty": [
     "Thirty seconds remaining."
    ],
    "victory": [
-    "Victory!"
+    "Victory.",
+    "Victory. Splendid work, all of you.",
+    "Victory. I never doubted you. Much."
    ],
-   "we_capture": [
-    "We are capturing the objective."
+   "defeat": [
+    "Defeat.",
+    "Defeat. We regroup, and we return.",
+    "Defeat. Let us never speak of this again."
+   ],
+   "draw": [
+    "Draw."
+   ],
+   "float_unlock": [
+    "The Mikoshi rises. Push it through the enemy gate."
+   ],
+   "float_moving": [
+    "The Mikoshi is moving.",
+    "We are pushing the Mikoshi."
+   ],
+   "float_enemy": [
+    "The enemy is pushing the Mikoshi.",
+    "The enemy has the Mikoshi. Stop it."
+   ],
+   "float_contested": [
+    "The Mikoshi is contested."
+   ],
+   "float_checkpoint": [
+    "The Mikoshi has reached a checkpoint."
+   ],
+   "float_lead_us": [
+    "We have taken the lead."
+   ],
+   "float_lead_them": [
+    "The enemy has taken the lead."
+   ],
+   "armory_open": [
+    "The Armory is open. Spend wisely.",
+    "Armory open. Upgrade before the next round."
+   ],
+   "round_start": [
+    "Round start.",
+    "Fight!"
+   ],
+   "camp_start": [
+    "Operation Starfall is a go. Good hunting, squad."
+   ],
+   "camp_fight": [
+    "Hostiles inbound. Weapons free."
+   ],
+   "camp_boss": [
+    "Colossus detected. All units, focus fire.",
+    "Here it comes. Everything you have, squad."
+   ],
+   "camp_victory": [
+    "The colossus is down. Mission complete. Magnificent."
+   ],
+   "camp_wipe": [
+    "Squad down. Mission failed. We will try again."
+   ],
+   "training_welcome": [
+    "Welcome to the Training Grounds."
+   ],
+   "spar_start": [
+    "Duel begins."
+   ],
+   "spar_won": [
+    "You win the duel."
+   ],
+   "spar_lost": [
+    "Duel lost."
+   ],
+   "match_found": [
+    "Match found."
+   ],
+   "player_joined": [
+    "A player has joined the match."
+   ],
+   "player_left": [
+    "A player has left the match."
+   ],
+   "potg": [
+    "Play of the Game."
+   ],
+   "intro_hello": [
+    "Hello. My name is Minerva. I run tactical intelligence for Zenith, and, as of this moment, I run you."
+   ],
+   "intro_welcome": [
+    "Welcome, new recruit. Before I let you anywhere near a real fight, you will complete the Intro Guide. It is short. You will survive it. Probably."
+   ],
+   "intro_locked": [
+    "Not yet, recruit. Finish the Intro Guide first."
+   ],
+   "tut_start": [
+    "The training grounds are live. Yuzu, our Dawnshot, has volunteered to show you the ropes."
+   ],
+   "tut_look": [
+    "First, look around. Every fight begins with knowing where you are."
+   ],
+   "tut_move": [
+    "Now move. Walk to the marker ahead."
+   ],
+   "tut_sprint": [
+    "Hold sprint and run to the next marker. Speed wins more fights than you would think."
+   ],
+   "tut_jump": [
+    "Jump. Then jump again. Yuzu, show off if you must."
+   ],
+   "tut_shoot": [
+    "Targets ahead. Draw the bow and take down all three. They will not fight back. Today."
+   ],
+   "tut_alt": [
+    "Now your secondary fire. For Yuzu, that is her scope. Hit the far target."
+   ],
+   "tut_a1": [
+    "Abilities. Use your first ability. Every hero carries two, and they recharge, so spend them freely."
+   ],
+   "tut_a2": [
+    "And your second ability. A different tool for a different job."
+   ],
+   "tut_ult": [
+    "Your ultimate is charged. I took the liberty. Unleash it on the target group."
+   ],
+   "tut_melee": [
+    "Quick melee. When they get too close for comfort, hit them."
+   ],
+   "tut_obj": [
+    "Matches are won on the objective, not the scoreboard. Stand in the zone and hold it."
+   ],
+   "tut_final": [
+    "Final exercise. Hostile drones inbound. They do shoot back. Try not to embarrass me."
+   ],
+   "tut_down": [
+    "You went down. It happens to the best of us. Back in there."
+   ],
+   "tut_good": [
+    "Good.",
+    "Well done. Next.",
+    "Adequate. Moving on."
+   ],
+   "tut_hint": [
+    "Take your time. Not too much time.",
+    "Whenever you are ready, recruit."
+   ],
+   "tut_complete": [
+    "Intro Guide complete. Your record is... acceptable. Quick Play is now unlocked. Welcome to Zenith, recruit."
+   ],
+   "unlocked": [
+    "Quick Play, Competitive, Stadium and the campaign are now open to you. Do try to win."
    ]
   }
  }
