@@ -152,6 +152,8 @@ export class Game {
   };
   /** ...and how long the camera stays out after the ability ends (Gantetsu: to see the slam land and its victims fall) */
   static readonly THIRD_HOLD: Record<string, number> = { gantetsu: 0.45, tomoe: 0.3, raijin: 0.2 };
+  /** vertical degrees a full sprint adds to the view (eased in and out with the build-up) */
+  static readonly SPRINT_FOV = 4;
   private abilityCamUntil = 0;
   specIdx = 0; specNextSwitch = 0; freeCam = false;
   camPos = new THREE.Vector3();
@@ -957,7 +959,8 @@ export class Game {
   private updateCamera(dt: number, me: Actor | null) {
     const cam = this.camera;
     const shake = (this.fx?.shake ?? 0) * this.settings.access.cameraShake;
-    const zoomFov = me?.sv.zoom ? 38 : this.settings.fov * 0.75;
+    // a sprint widens the view a little (up to SPRINT_FOV degrees at the full build-up) - the speed reads on screen
+    const zoomFov = me?.sv.zoom ? 38 : this.settings.fov * 0.75 + Game.SPRINT_FOV * (me?.sv.sprint ?? 0);
     cam.fov += (zoomFov - cam.fov) * Math.min(1, dt * 12); cam.updateProjectionMatrix();
     if (me) {
       if (this.view === 'first') {

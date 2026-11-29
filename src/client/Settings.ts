@@ -15,12 +15,13 @@ export const PRESETS: Record<Preset, Quality & { antialias: boolean; fxCap: numb
 };
 
 // ------------------------------------------------------------------ controls
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'crouch' | 'fire' | 'alt' | 'a1' | 'a2' | 'ult' | 'reload' | 'melee'
+export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'crouch' | 'sprint' | 'fire' | 'alt' | 'a1' | 'a2' | 'ult' | 'reload' | 'melee'
   | 'swoop' | 'grind' | 'view' | 'score' | 'swap' | 'range' | 'perf';
 export const ACTIONS: { id: Action; label: string; group: 'MOVEMENT' | 'WEAPONS & ABILITIES' | 'HERO' | 'INTERFACE'; hero?: string }[] = [
   { id: 'forward', label: 'Move Forward', group: 'MOVEMENT' }, { id: 'back', label: 'Move Backward', group: 'MOVEMENT' },
   { id: 'left', label: 'Move Left', group: 'MOVEMENT' }, { id: 'right', label: 'Move Right', group: 'MOVEMENT' },
   { id: 'jump', label: 'Jump / Fly', group: 'MOVEMENT' }, { id: 'crouch', label: 'Crouch / Descend', group: 'MOVEMENT' },
+  { id: 'sprint', label: "Sprint: hold (on Ability 1's key, a tap casts)", group: 'MOVEMENT' },
   { id: 'fire', label: 'Primary Fire', group: 'WEAPONS & ABILITIES' }, { id: 'alt', label: 'Secondary Fire', group: 'WEAPONS & ABILITIES' },
   { id: 'a1', label: 'Ability 1', group: 'WEAPONS & ABILITIES' }, { id: 'a2', label: 'Ability 2', group: 'WEAPONS & ABILITIES' },
   { id: 'ult', label: 'Ultimate Ability', group: 'WEAPONS & ABILITIES' }, { id: 'reload', label: 'Reload', group: 'WEAPONS & ABILITIES' },
@@ -33,7 +34,7 @@ export const ACTIONS: { id: Action; label: string; group: 'MOVEMENT' | 'WEAPONS 
 export type Binds = Record<Action, string[]>;
 export const DEFAULT_BINDS: Binds = {
   forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  jump: ['Space'], crouch: ['ControlLeft'], fire: ['Mouse0'], alt: ['Mouse2'], a1: ['ShiftLeft', 'ShiftRight'], a2: ['KeyE'],
+  jump: ['Space'], crouch: ['ControlLeft'], sprint: ['ShiftLeft'], fire: ['Mouse0'], alt: ['Mouse2'], a1: ['ShiftLeft', 'ShiftRight'], a2: ['KeyE'],
   ult: ['KeyQ'], reload: ['KeyR'], melee: ['KeyC'], swoop: ['KeyF'], grind: ['Space'], view: ['KeyV'], score: ['Tab'], swap: ['KeyH'], range: ['KeyG'], perf: ['F8'],
 };
 /** per-hero defaults (Overwatch keeps hero-specific control sets): Hibiki rides walls on the left mouse button */

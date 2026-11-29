@@ -9,6 +9,7 @@ export interface Input {
   melee: boolean;                  // quick melee (C)
   swoop?: boolean;                 // Mirei: Starwing Swoop to the ally under the crosshair (F)
   grind?: boolean;                 // Hibiki: Mag-Grind held (the player's binding; bots ride on jumpHeld)
+  sprint?: boolean;                // sprint held (Left Shift: hold sprints, a tap is Ability 1)
   yaw: number; pitch: number;
 }
 export const emptyInput = (): Input => ({ mx: 0, mz: 0, jump: false, jumpHeld: false, descend: false, fire: false, alt: false, a1: false, a2: false, ult: false, reload: false, melee: false, swoop: false, yaw: 0, pitch: 0 });

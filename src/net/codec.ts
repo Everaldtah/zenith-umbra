@@ -97,7 +97,8 @@ export function readHot(r: Reader): { actors: HotActor[]; projs: HotProj[] } {
 }
 
 /** INPUT (client -> host, ~30-60 Hz, unreliable) */
-export const IN_BITS = ['jump', 'jumpHeld', 'descend', 'fire', 'alt', 'a1', 'a2', 'ult', 'reload', 'melee', 'swoop', 'grind'] as const;
+/** (sprint joined last, as bit 12: the u16 had room and an older peer reads it as 0) */
+export const IN_BITS = ['jump', 'jumpHeld', 'descend', 'fire', 'alt', 'a1', 'a2', 'ult', 'reload', 'melee', 'swoop', 'grind', 'sprint'] as const;
 /** buttons whose presses must never be lost (a counter per button: the host latches every new press for one step) */
 export const IN_EDGES = ['jump', 'fire', 'alt', 'a1', 'a2', 'ult', 'reload', 'melee', 'swoop'] as const;
 export interface InputPacket { seq: number; ackSnap: number; yaw: number; pitch: number; mx: number; mz: number; held: number; presses: number[]; viewMs: number }

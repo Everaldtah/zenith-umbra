@@ -25,6 +25,11 @@ export class Input {
   zoomed = false;
   /** Settings screen capturing a new binding: the next input goes to it instead of the game */
   capture: ((code: string) => void) | null = null;
+  /** a key bound to both Sprint and Ability 1 (Left Shift by default; the user, 2026-11-29): let go within TAP_MS of
+   *  pressing it and it casts Ability 1 (held for TAP_HOLD_MS so the fixed-step sim sees the press); held longer it is
+   *  only sprint. Sprint starts on the press, so a tap stirs only a few % of the build-up. */
+  static TAP_MS = 200; static TAP_HOLD_MS = 50;
+  private sharedAt = -1; private tapUntil = 0;
 
   constructor(public canvas: HTMLCanvasElement) {
     addEventListener('keydown', e => {
@@ -92,7 +97,15 @@ export class Input {
     i.mx = (H('right') ? 1 : 0) - (H('left') ? 1 : 0);
     i.jump = H('jump'); i.jumpHeld = i.jump; i.descend = H('crouch');
     i.fire = H('fire'); i.alt = H('alt');
-    i.a1 = H('a1'); i.a2 = H('a2'); i.ult = H('ult'); i.reload = H('reload'); i.melee = H('melee'); i.swoop = H('swoop');
+    // Ability 1's own keys (Right Shift) cast at once; one shared with Sprint casts on a quick release (TAP_MS)
+    const sp = bindsFor(this.settings, this.hero, 'sprint'), ab = bindsFor(this.settings, this.hero, 'a1');
+    const shared = ab.filter(c => sp.includes(c)), now = performance.now();
+    const sharedDown = shared.some(c => this.down(c));
+    if ((sharedDown || shared.some(c => this.pressedOnce.has(c))) && this.sharedAt < 0) this.sharedAt = now;
+    if (!sharedDown && this.sharedAt >= 0) { if (now - this.sharedAt <= Input.TAP_MS) this.tapUntil = now + Input.TAP_HOLD_MS; this.sharedAt = -1; }
+    i.a1 = ab.some(c => !sp.includes(c) && this.down(c)) || now < this.tapUntil;
+    i.sprint = H('sprint');
+    i.a2 = H('a2'); i.ult = H('ult'); i.reload = H('reload'); i.melee = H('melee'); i.swoop = H('swoop');
     i.grind = H('grind');
     i.yaw = aimYaw; i.pitch = aimPitch;
   }

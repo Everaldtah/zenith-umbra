@@ -49,6 +49,21 @@ export const ULT_PACK = { respawn: 8, r: 1.1 };
 export const SEEK_DMG = 0.7, SEEK_TURN = 9, SEEK_LIFE = 0.9;
 /** Gantetsu's Taiko Heartbeat: damage taken x(1 - TAIKO_DR) (Mauga's Cardiac Overdrive: 30%) */
 export const TAIKO_DR = 0.3;
+/**
+ * Sprint (the user, 2026-11-29, both games): holding sprint (Left Shift; a tap of it is still Ability 1) while moving
+ * forward builds the run up to +50% over SPRINT_RISE seconds on an eased curve, so the hero visibly accelerates; letting go
+ * or turning off forward fades it out over SPRINT_FALL. In the air it holds its build-up (a sprint jump carries its speed).
+ * The build-up is a.sv.sprint (0..1). Same numbers as the Unity edition's World.SprintStep.
+ */
+export const SPRINT_BOOST = 0.5, SPRINT_RISE = 0.4, SPRINT_FALL = 0.2;
+/** advance the actor's sprint build-up one step and return the speed multiplier it gives (1 .. 1 + SPRINT_BOOST) */
+export function sprintStep(a: Actor, mz: number, rooted: boolean, dt: number): number {
+  let w = a.sv.sprint ?? 0;
+  if (a.input.sprint && mz > 0.3 && !rooted) { if (a.grounded || a.flying) w = Math.min(1, w + dt / SPRINT_RISE); }
+  else w = Math.max(0, w - dt / SPRINT_FALL);
+  if (w > 0) a.sv.sprint = w; else delete a.sv.sprint;
+  return 1 + SPRINT_BOOST * w * w * (3 - 2 * w);
+}
 
 export type GameEvent =
   | { t: 'sfx'; id: string; pos?: V3; vol?: number; actor?: Actor }
@@ -715,7 +730,7 @@ export class World {
     if (!this.stadium?.frozen) {
       for (const a of this.actors) if (a.alive && a.controller) a.controller.think(dt);
     } else {
-      for (const a of this.actors) { const i = a.input; i.mx = i.mz = 0; i.fire = i.alt = i.a1 = i.a2 = i.ult = i.jump = i.jumpHeld = i.melee = i.reload = i.swoop = false; }
+      for (const a of this.actors) { const i = a.input; i.mx = i.mz = 0; i.fire = i.alt = i.a1 = i.a2 = i.ult = i.jump = i.jumpHeld = i.melee = i.reload = i.swoop = i.sprint = false; }
     }
     for (const a of this.actors) this.updateActor(a, dt);
     this.separate();
@@ -915,6 +930,7 @@ export class World {
       let mx = inp.mx, mz = inp.mz;
       const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
       if (mz < 0) mz *= 0.9;
+      spd *= sprintStep(a, mz, rooted, dt);
       const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw), rx = -Math.cos(a.yaw), rz = Math.sin(a.yaw);
       let wx = (fx * mz + rx * mx) * spd, wz = (fz * mz + rz * mx) * spd;
       if (rooted) { wx = 0; wz = 0; }

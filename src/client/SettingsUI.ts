@@ -268,8 +268,10 @@ export class SettingsScreen {
     const cur = get(L.action);
     if (code === 'Backspace' || code === 'Delete') cur.splice(L.slot, 1);
     else {
-      // a key belongs to one action at a time in a scope (as in Overwatch): take it off any other action
-      for (const a of ACTIONS) if (a.id !== L.action && (!a.hero || !hero || a.hero === hero)) {
+      // a key belongs to one action at a time in a scope (as in Overwatch): take it off any other action - except Sprint
+      // and Ability 1, which share a key on purpose (hold = sprint, tap = the ability: Input.apply)
+      const pair = (x: Action, y: Action) => (x === 'sprint' && y === 'a1') || (x === 'a1' && y === 'sprint');
+      for (const a of ACTIONS) if (a.id !== L.action && !pair(a.id, L.action) && (!a.hero || !hero || a.hero === hero)) {
         const other = get(a.id);
         if (other.includes(code) && !(a.hero && !hero)) put(a.id, other.filter(c => c !== code));
       }
