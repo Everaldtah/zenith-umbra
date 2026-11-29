@@ -753,7 +753,8 @@
    "tut_obj_ok": 1,
    "tut_shoot_ok": 1,
    "tut_sprint_ok": 1,
-   "tut_ult_ok": 1
+   "tut_ult_ok": 1,
+   "tut_reload_ok": 1
   },
   "hibiki": {
    "a2": 2,
@@ -1064,6 +1065,7 @@
    "tut_jump": 1,
    "tut_shoot": 1,
    "tut_alt": 1,
+   "tut_reload": 1,
    "tut_a1": 1,
    "tut_a2": 1,
    "tut_ult": 1,
@@ -1513,7 +1515,7 @@
     "A hundred suns, locked and loaded!"
    ],
    "tut_a1_ok": [
-    "Ooh, that one's my favourite."
+    "Ooh, smooth roll!"
    ],
    "tut_a2_ok": [
     "Nothing hides from the dawn."
@@ -1543,13 +1545,16 @@
     "Point's ours! Nobody touches it."
    ],
    "tut_shoot_ok": [
-    "Three for three! Did you see that?"
+    "Three for three! Nice shooting, recruit!"
    ],
    "tut_sprint_ok": [
     "Woo! Feel that wind!"
    ],
    "tut_ult_ok": [
-    "Now that is a light show!"
+    "Whoa! Now that is how you make an entrance!"
+   ],
+   "tut_reload_ok": [
+    "Fresh mag. Love that sound!"
    ]
   },
   "hibiki": {
@@ -2598,19 +2603,22 @@
     "Jump. Then jump again. Yuzu, show off if you must."
    ],
    "tut_shoot": [
-    "Targets ahead. Draw the bow and take down all three. They will not fight back. Today."
+    "Targets ahead. Open fire and take down all three. They will not fight back. Today."
    ],
    "tut_alt": [
-    "Now your secondary fire. For Yuzu, that is her scope. Hit the far target."
+    "Now your secondary fire. Haruto carries flare rounds. Hit the far target."
+   ],
+   "tut_reload": [
+    "Every weapon runs dry eventually. Reload before you need to, not after."
    ],
    "tut_a1": [
-    "Abilities. Use your first ability. Every hero carries two, and they recharge, so spend them freely."
+    "Now an ability. Haruto's is a combat roll. Abilities recharge, so spend them freely."
    ],
    "tut_a2": [
     "And your second ability. A different tool for a different job."
    ],
    "tut_ult": [
-    "Your ultimate is charged. I took the liberty. Unleash it on the target group."
+    "One more thing. Your ultimate is charged; I took the liberty. Call down Tenkai-Oh."
    ],
    "tut_melee": [
     "Quick melee. When they get too close for comfort, hit them."

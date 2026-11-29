@@ -71,29 +71,43 @@ hologram (concentric cyan rings, a gold owl-eye glyph, slow rotation) with a row
 Right: `MINERVA` + `TACTICAL INTELLIGENCE · ZENITH`, the spoken line typed out as she says it. Plays `intro_hello`, then
 `intro_welcome`. Buttons: **BEGIN INTRO GUIDE** (primary) and **LATER** (to the locked title).
 
-### 3.3 The guide match
-Mode `tutorial`, map `training`, hero **yuzu**, team zenith. No Training robots, no Hero Range / Spar consoles, no
-objective HUD, no ult packs; the player respawns as usual. Player start **(-34, -4), yaw pi/2** (facing +x; the sim's
-forward is (sin yaw, cos yaw)). Steps run in order; each step: Minerva's instruction line, the HUD card, the completion
-test, a success chime + the ack line, then 1.2 s to the next step. If a step runs 25 s unfinished, `tut_hint` (once per
-step). Lines never overlap (a queue; 0.25 s between lines).
+### 3.3 The guide match (v2 - the user, 2026-11-29: "the new user should use Haruto base mode with his guns ... Yuzu will
+be the one walking the new user around just like Tracer does ... Minerva is still the main explainer")
+Mode `tutorial`, map `training`. The player is **Haruto on foot**: the match spawns Tenkai-Oh and quietly sets the pilot
+def (no ejection effects), so the mech stays the actor's base and **Call Tenkai-Oh is the finale**; a recruit who falls
+before the finale comes back on foot. **Yuzu is an AI companion** (team zenith, never fires, kept above 60% health): she
+runs ahead to each marker / the zone and waits there facing the recruit, double-jumps to show off on the jump step, and
+otherwise walks at the recruit's right shoulder looking where they look. No Training robots, no Hero Range / Spar
+consoles, no objective HUD, no ult packs. Player start **(-34, -4), yaw pi/2** (facing +x; the sim's forward is
+(sin yaw, cos yaw)); Yuzu starts 2.2 m to the player's right ((-34, -6.2)). Steps run in order; each step: Minerva's
+instruction line, the HUD card, the completion test, a success chime + the ack line, then 1.2 s to the next step. If a
+step runs 25 s unfinished, `tut_hint` (once per step). Lines never overlap (a queue; 0.25 s between lines). When a step
+ends its leftovers go: its targets, and the player's projectiles and zones.
 
 | # | step | Minerva | done when | ack | world |
 |---|---|---|---|---|---|
-| - | start | `tut_start`, then Yuzu `tut_hello` | - | - | - |
+| - | start | `tut_start`, then Yuzu `tut_hello` | - | - | Yuzu joins |
 | 1 | LOOK AROUND | `tut_look` | aim turned >= 2.0 rad in total (yaw + pitch) | Y `tut_look_ok` | - |
 | 2 | MOVE | `tut_move` | within 1.5 m of marker A **(-24, -4)** | M `tut_good` | marker A |
 | 3 | SPRINT | `tut_sprint` | at marker B **(-2, -4)** having reached sprint build-up >= 0.9 during the step | Y `tut_sprint_ok` | marker B |
-| 4 | JUMP | `tut_jump` | 2 jumps (jump starts, ground or air) | Y `tut_jump_ok` | - |
+| 4 | JUMP | `tut_jump` | 2 jumps (jump starts, ground or air) | Y `tut_jump_ok` | Yuzu double-jumps |
 | 5 | PRIMARY FIRE | `tut_shoot` | the 3 dummies at **(4,-8) (6,-4) (4,0)** destroyed | Y `tut_shoot_ok` | 3 bot_dummy |
-| 6 | SECONDARY FIRE | `tut_alt` | the far dummy at **(30, 12)** destroyed | Y `tut_alt_ok` | 1 bot_dummy |
-| 7 | ABILITY 1 | `tut_a1` | the player casts ability 1 | Y `tut_a1_ok` | - |
-| 8 | ABILITY 2 | `tut_a2` | the player casts ability 2 | Y `tut_a2_ok` | - |
-| 9 | ULTIMATE | `tut_ult` (ult set full at step start) | the player casts the ultimate | Y `tut_ult_ok` | 4 bot_dummy at **(6,-2) (6,2) (8,0) (4,0)** |
-| 10 | QUICK MELEE | `tut_melee` | a quick melee | M `tut_good` | 1 bot_dummy 2.5 m ahead of the player |
-| 11 | THE OBJECTIVE | `tut_obj` | 5 s (in total) inside the zone **(0, 0) r 4** | Y `tut_obj_ok` | zone ring |
-| 12 | FINAL EXERCISE | `tut_final`, Y `tut_final` | all 3 hostiles dead: bot_drone (20, 6), bot_drone (12, 10), bot_sentry (16, -8), AI skill 0.3 | Y `tut_final_ok` | 3 bots; on the player's death M `tut_down` |
+| 6 | SECONDARY FIRE | `tut_alt` (Flare Round) | the far dummy at **(30, 12)** destroyed | Y `tut_alt_ok` | 1 bot_dummy |
+| 7 | RELOAD | `tut_reload` (magazine set to <= 3) | a reload starts (pressed, or the magazine runs dry) | Y `tut_reload_ok` | - |
+| 8 | ABILITY | `tut_a1` (Combat Roll) | the player casts ability 1 | Y `tut_a1_ok` | - |
+| 9 | QUICK MELEE | `tut_melee` | a quick melee | M `tut_good` | 1 bot_dummy 2.5 m ahead of the player |
+| 10 | THE OBJECTIVE | `tut_obj` | 5 s (in total) inside the zone **(0, 0) r 4** | Y `tut_obj_ok` | zone ring |
+| 11 | FINAL EXERCISE | `tut_final`, Y `tut_final` | all 3 hostiles dead: bot_drone (20, 6), bot_drone (12, 10), bot_sentry (16, -8), AI skill 0.3 | Y `tut_final_ok` | 3 bots; on the player's death M `tut_down` |
+| 12 | ULTIMATE | `tut_ult` (ult set full at step start) | the player casts the ultimate the step began with (Call Tenkai-Oh: the def becomes the mech) | Y `tut_ult_ok` | Tenkai-Oh drops |
 | - | done | `tut_complete`, then Y `tut_bye` | flag set | - | result card |
+
+Re-voiced for v2 - Minerva: `tut_shoot` "Targets ahead. Open fire and take down all three. They will not fight back. Today.",
+`tut_alt` "Now your secondary fire. Haruto carries flare rounds. Hit the far target.", new `tut_reload` "Every weapon runs
+dry eventually. Reload before you need to, not after.", `tut_a1` "Now an ability. Haruto's is a combat roll. Abilities
+recharge, so spend them freely.", `tut_ult` "One more thing. Your ultimate is charged; I took the liberty. Call down
+Tenkai-Oh." Yuzu: `tut_shoot_ok` "Three for three! Nice shooting, recruit!", `tut_a1_ok` "Ooh, smooth roll!", new
+`tut_reload_ok` "Fresh mag. Love that sound!", `tut_ult_ok` "Whoa! Now that is how you make an entrance!" (`tut_a2`,
+`tut_a2_ok` stay in the bank, unused.) The guide's Yuzu lines are subtitled as Yuzu (the companion), not the player's hero.
 
 Dummies: team umbra, no controller, never respawn (removed when they die; any left from a step are removed when the step
 ends). The result card: **INTRO GUIDE COMPLETE** + "Quick Play, Competitive, Stadium and the Campaign are unlocked" +
@@ -108,19 +122,18 @@ from the bindings (the PC) or the pad's labels (iOS touch / controller). Instruc
 2. Walk to the marker with [W][A][S][D]. (pad: Left stick to move.)
 3. Hold [L-SHIFT] while moving forward to sprint to the marker. (pad: Push the left stick all the way forward to sprint.)
 4. Press [SPACE] to jump - then again in the air. (pad: [X] to jump.)
-5. Hold [LMB] to draw the bow, release to fire. (pad: [O].) Progress `n/3`.
-6. Hold [RMB] for <secondary name>, then hit the far target. (pad: [L2].)
-7. Tap [L-SHIFT] for <ability 1 name>. Holding it sprints instead. (pad: [L1].)
-8. Press [E] for <ability 2 name>. (pad: [R1].)
-9. Press [Q] for <ultimate name>. (pad: [triangle].)
-10. Press [C] to quick melee the dummy. (pad: [R3].)
-11. Stand in the zone until it is yours. Progress bar.
-12. Destroy the hostile drones. Progress `n/3`.
+5. Hold [LMB] to fire your <primary name>. Destroy the training dummies. (pad: [O].) Progress `n/3`.
+6. Press [RMB] for <secondary name>, then hit the far target. (pad: [L2].)
+7. Your magazine is nearly empty: press [R] to reload. (pad: [square].)
+8. Move, and tap [L-SHIFT] for <ability 1 name>. Holding it sprints instead. (pad: [L1].)
+9. Press [C] to quick melee the dummy. (pad: [R3].)
+10. Stand in the zone until it is yours. Progress bar.
+11. Destroy the hostile drones. They shoot back. Progress `n/3`.
+12. Your ultimate is charged: press [Q] to <ultimate name>. (pad: [triangle].)
 
 **World markers**: a glowing cyan ring on the floor (r 1.5, the zone r 4) with a soft vertical beam, gold when reached.
 
 ## 4. Edition notes
-- Unity Yuzu (UnityDivergence): fast bow, Fivefold Volley on ability 1, Revealing Dawn on ability 2, the ninja double
-  jump. Web Yuzu: Sunhop on ability 1, Revealing Dawn Arrow on ability 2. The voice lines are kit-neutral; the HUD text
-  names the edition's own abilities from the hero def.
+- The recruit's hero is Haruto in both editions (the same pilot kit). Yuzu, the companion, keeps each edition's own kit
+  (Unity: the ninja double jump she shows off on step 4), but never fires in the guide.
 - iOS: the Unity code with the pad labels; sprint = the stick pushed all the way.
