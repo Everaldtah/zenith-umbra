@@ -193,11 +193,11 @@ export class Menu {
     (ov.querySelector('.later') as HTMLElement).onclick = () => { end(); ov.remove(); };
   }
 
-  /** the Intro Guide (mode tutorial: Yuzu on the Proving Grounds, tutorial.ts) */
+  /** the Intro Guide (mode tutorial: Haruto on foot on the Proving Grounds with Yuzu, tutorial.ts) */
   async startGuide() {
     dialog.clear();
     this.queue = null;
-    this.show(`<div class="loading"><div class="bg" style="background-image:url(${BASE}img/map_training.webp)"></div><h2>INTRO GUIDE</h2><p>Zenith Academy Proving Grounds · with Minerva and Yuzu, the Dawnshot</p><div class="spin"></div>
+    this.show(`<div class="loading"><div class="bg" style="background-image:url(${BASE}img/map_training.webp)"></div><h2>INTRO GUIDE</h2><p>You are Haruto, Tenkai-Oh's pilot. Minerva and Yuzu show you the ropes: moving, sprinting, your weapons and abilities, the objective - and your mech.</p><div class="spin"></div>
       <p class="tips">Click the game to capture the mouse · Esc pauses · the card at the top of the screen shows your keys</p></div>`);
     await this.game.start({ mode: 'tutorial', map: 'training', hero: GUIDE_HERO });
     setTimeout(() => this.close(), 600);

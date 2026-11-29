@@ -11,7 +11,7 @@ import { HeroRange } from './herorange';
 import { Spar } from './spar';
 import { LEVEL, CAMPAIGN_HEROES } from '../campaign/data';
 import { mapFor } from '../data/maps';
-import { IntroGuide, GUIDE_HERO, GUIDE_START, type GuideDialog } from './tutorial';
+import { IntroGuide, GUIDE_MECH, GUIDE_START, onFoot, type GuideDialog } from './tutorial';
 
 export interface Match {
   world: World; nav: Nav; player: Actor | null; bots: Bot[];
@@ -66,16 +66,18 @@ export function createMatch(mapId: string, mode: Mode, playerHero: string | null
 }
 
 /**
- * The Intro Guide's match (mode `tutorial`): Yuzu alone on the Proving Grounds, built from the training map but none of
- * the Training Grounds - no robots, no Hero Range / Spar consoles, no ultimate packs (the guide charges the ultimate
- * itself and brings its own targets). `persist` marks the guide done (tutorial.ts markIntroDone by default).
+ * The Intro Guide's match (mode `tutorial`): Haruto on foot (the Tenkai-Oh actor wearing its pilot's def, so the mech is
+ * the base Call Tenkai-Oh brings down) and Yuzu, his companion, on the Proving Grounds - built from the training map but
+ * none of the Training Grounds: no robots, no Hero Range / Spar consoles, no ultimate packs (the guide charges the
+ * ultimate itself and brings its own targets). `persist` marks the guide done (tutorial.ts markIntroDone by default).
  */
 export function createTutorial(io: GuideDialog, persist?: () => void): Match & { guide: IntroGuide } {
   const world = new World({ ...mapFor('training', FULL), ultPacks: [] }, 'tutorial');
   const nav = new Nav(world.level);
   world.nav = nav;
-  const player = world.addHero(GUIDE_HERO, 'zenith');
+  const player = world.addHero(GUIDE_MECH, 'zenith');
   player.isPlayer = true;
+  onFoot(player);
   const g = world.level.groundAt(GUIDE_START.x, GUIDE_START.z, 1);
   player.pos = { x: GUIDE_START.x, y: Math.max(0, g > -Infinity ? g : 0), z: GUIDE_START.z };
   player.yaw = player.input.yaw = GUIDE_START.yaw;

@@ -12,6 +12,7 @@
 // cooldowns so nobody repeats themselves, and every line lands in 3D from the hero's head. Mech pilots speak over the
 // cockpit radio. The announcer sits above it all.
 import type { Actor } from '../game/Actor';
+import { HERO } from '../data/heroes';
 import { sfx } from './Sfx';
 
 type Cat = 'critical' | 'death' | 'pain' | 'chatter' | 'exert';
@@ -33,16 +34,18 @@ export class VoiceDirector {
   /** subtitles: (speaker name, colour, words, category, seconds) - the HUD decides what to show */
   onLine: ((name: string, color: string, text: string, cat: string, secs: number) => void) | null = null;
 
-  reset() { for (const t of this.talking.values()) t.stop(); this.talking.clear(); this.last.clear(); this.announcer?.stop(); this.announcer = null; this.guideUntil = 0; }
+  reset() { for (const t of this.talking.values()) t.stop(); this.talking.clear(); this.last.clear(); this.announcer?.stop(); this.announcer = null; this.guideUntil = 0; this.companion = null; }
 
-  /** the Intro Guide's Yuzu is speaking (DialogQueue): the player's own Yuzu cuts off and keeps quiet meanwhile, so the
-   *  two never talk over each other */
+  /** the Intro Guide's companion (its Yuzu): while her scripted lines play (DialogQueue) her own barks cut off and keep
+   *  quiet, so the two never talk over each other */
+  companion: Actor | null = null;
   private guideUntil = 0;
   guide(secs: number) {
-    const me = this.me, cur = me ? this.talking.get(me.id) : undefined;
-    if (cur) { cur.stop(); this.talking.delete(me!.id); }
+    const c = this.companion, cur = c ? this.talking.get(c.id) : undefined;
+    if (cur) { cur.stop(); this.talking.delete(c!.id); }
     this.guideUntil = this.now() + secs;
   }
+
   /** cut the announcer's line off (a scripted Minerva line takes over) */
   hush() { this.announcer?.stop(); this.announcer = null; }
 
@@ -57,7 +60,7 @@ export class VoiceDirector {
     const me = this.me;
     if (!sfx.bank.ready || !sfx.ctx) return false;
     const self = !!me && a === me, ally = !!me && a.team === me.team && !self, enemy = !!me && a.team !== me.team;
-    if (self && this.now() < this.guideUntil && cat !== 'death') return false;
+    if (a === this.companion && this.now() < this.guideUntil && cat !== 'death') return false;
     // who hears it
     if (cat === 'exert' && !self) return false;
     if (cat === 'pain' && !self && o.involved !== me) return false;
@@ -104,7 +107,7 @@ export class VoiceDirector {
 export const voice = new VoiceDirector();
 
 /** what a dialog line shows while it plays: the speaker, their colour (the guide's subtitles name both) */
-const SPEAKER: Record<string, [string, string]> = { announcer: ['Minerva', '#5ff2ff'], yuzu: ['Yuzu', '#ffa94d'] };
+const SPEAKER: Record<string, [string, string]> = { announcer: ['Minerva', '#5ff2ff'], yuzu: [HERO.yuzu.name, HERO.yuzu.color] };
 /** seconds between two lines; how long a line with no audio shows its subtitle (longer lines a little longer, to read);
  *  how long a line still decoding is waited for */
 export const DIALOG_GAP = 0.25, DIALOG_TEXT_SECS = 2.5, DIALOG_WAIT = 3;

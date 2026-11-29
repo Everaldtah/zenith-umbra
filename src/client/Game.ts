@@ -463,6 +463,7 @@ export class Game {
     sfx.unlock();
     sfx.music(o.mode === 'training' || o.mode === 'tutorial' ? 'zenith' : 'battle');
     this.sound.start(w, this.match.player, this.match.spar ?? null);
+    voice.companion = this.match.guide?.buddy ?? null;        // (the guide's Yuzu: her scripted lines quiet her barks)
     if (this.match.player) this.input.lock();
   }
   /** the match's soundscape - desktop edition: space, threat mix, loops, physics sounds, voice lines; both: Minerva */
@@ -489,6 +490,8 @@ export class Game {
     assets(0);
     const later = new Set<string>();
     for (const a of w.actors) { const pilot = PILOTS[a.baseDef.id]; if (pilot) later.add(pilot.id); }
+    // (a hero starting out of its base form - the Intro Guide's Haruto on foot - gets the base too: Tenkai-Oh drops later)
+    for (const a of w.actors) if (a.def !== a.baseDef && hasModel(a.baseDef.id)) later.add(a.baseDef.id);
     if (w.mode === 'campaign' && this.opts && LEVEL[this.opts.map]) {
       const L = LEVEL[this.opts.map], enc = JSON.stringify(L.encounters);
       for (const id of [...Object.keys(ENEMIES), ...Object.keys(BOSSES)]) if (enc.includes(`"${id}"`)) later.add(id);

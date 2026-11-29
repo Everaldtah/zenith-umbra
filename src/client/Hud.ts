@@ -359,7 +359,8 @@ export class Hud {
 
   /**
    * The Intro Guide's card (top centre): INTRO GUIDE · n/12, the step's title, its instruction with the player's own keys
-   * as key chips (the bindings, the hero's own set first) and the hero's own ability names, and what it counts.
+   * as key chips (the bindings, the hero's own set first) and the hero's own weapon and ability names (the def the step
+   * began with: Call Tenkai-Oh turns Haruto into the mech mid-card), and what it counts.
    */
   guide(g: IntroGuide | null, me: Actor | null) {
     const c = g?.card();
@@ -368,12 +369,13 @@ export class Hud {
     const key = `${c.n}|${c.done}|${typeof prog === 'number' ? prog.toFixed(2) : prog ? `${prog.n}/${prog.of}` : ''}`;
     if (key === this.guideKey) return;
     this.guideKey = key;
-    const d = me.def, S = d.secondary, hero = d.id;
+    const d = c.hero, S = d.secondary, hero = d.id;
     const code = (a: Action) => bindsFor(this.opt!, hero, a)[0];
     const chip = (a: Action) => { const k = this.opt ? code(a) : ''; return `<kbd>${k ? (/^(Mouse|Wheel)/.test(k) ? keyShort(k) : keyName(k)) : a.toUpperCase()}</kbd>`; };
     // a tap of the key Ability 1 shares with Sprint casts it (Input.ts): said only while they do share one
     const shared = !!this.opt && bindsFor(this.opt, hero, 'sprint').includes(code('a1'));
-    const names: Record<string, string> = { 'alt:name': isAbility(S) ? S.name : 'secondary fire', 'a1:name': d.ability1.name, 'a2:name': d.ability2.name, 'ult:name': d.ult.name,
+    const names: Record<string, string> = { 'primary:name': d.primary.name ?? 'primary fire', 'alt:name': (isAbility(S) ? S.name : S.name) ?? 'secondary fire',
+      'a1:name': d.ability1.name, 'a2:name': d.ability2.name, 'ult:name': d.ult.name,
       'a1:sprint': shared ? ' Holding it sprints instead.' : '' };
     const text = c.step.text.replace(/\{([a-z0-9:]+)\}/g, (_, k: string) => k in names ? names[k] : chip(k as Action));
     const bar = typeof prog === 'number' ? `<div class="gbar"><i style="width:${(prog * 100).toFixed(0)}%"></i></div>` : prog ? `<b class="gn">${prog.n}/${prog.of}</b>` : '';
