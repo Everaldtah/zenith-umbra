@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { FULL } from '../edition';
 import { BASE } from '../render/Assets';
-import { SampleBank } from './Bank';
+import { SampleBank, VOICE_ONLY } from './Bank';
 import { impulse, QuadDelay, SPACE, ROOM, type Acoustic } from './Space';
 
 type Layer = {
@@ -137,6 +137,8 @@ const R: Record<string, Layer[]> = {
   counter: [{ w: 'triangle', f: 880, d: 0.08, v: 0.12 }, { w: 'triangle', f: 1320, d: 0.15, v: 0.12, dl: 0.08 }],
   ult_ready: [{ w: 'sine', f: 660, d: 0.15, v: 0.15 }, { w: 'sine', f: 990, d: 0.25, v: 0.15, dl: 0.12 }],
   ui_click: [{ w: 'triangle', f: 900, f1: 1200, d: 0.05, v: 0.1 }],
+  // the Intro Guide: a drill done (a bright rising third, then its octave)
+  guide_ok: [{ w: 'sine', f: 880, d: 0.14, v: 0.14 }, { w: 'sine', f: 1109, d: 0.18, v: 0.13, dl: 0.08 }, { w: 'triangle', f: 1760, d: 0.32, v: 0.06, dl: 0.16 }],
   ui_buy: [{ w: 'sine', f: 1318, d: 0.08, v: 0.12 }, { w: 'sine', f: 1760, d: 0.18, v: 0.12, dl: 0.07 }],
   ui_hover: [{ w: 'sine', f: 1500, d: 0.03, v: 0.04 }],
   kill: [{ w: 'triangle', f: 1046, d: 0.08, v: 0.2 }, { w: 'triangle', f: 1568, d: 0.18, v: 0.2, dl: 0.07 }],
@@ -271,6 +273,11 @@ export class Sfx {
       void this.bank.load(C, BASE);
     } else {
       this.bus.connect(comp); this.musicBus.connect(comp);
+      // the web edition synthesises its sounds but speaks with the recorded voice: Minerva, and Yuzu in the Intro Guide
+      // (the only part of the bank its build keeps - scripts/lite-strip.mjs)
+      this.voiceBus = this.ctx.createGain(); this.announcerBus = this.ctx.createGain();
+      this.voiceBus.connect(comp); this.announcerBus.connect(comp);
+      void this.bank.load(this.ctx, BASE, undefined, VOICE_ONLY);
     }
     comp.connect(this.master);
     if (FULL) {
@@ -523,7 +530,8 @@ export class Sfx {
       const { p } = this.makePanner(ctx, pos, o.ult ? 30 : 6, false);
       g.connect(p); p.connect(this.voiceBus);
     } else g.connect(o.announcer ? this.announcerBus : this.voiceBus);
-    const r = ctx.createGain(); r.gain.value = 0.1; g.connect(r); r.connect(this.revIn); r.connect(this.roomIn);
+    // (the web edition has no reverb buses)
+    if (this.revIn) { const r = ctx.createGain(); r.gain.value = 0.1; g.connect(r); r.connect(this.revIn); r.connect(this.roomIn); }
     src.onended = () => { src.disconnect(); g.disconnect(); onEnd?.(); };
     src.start();
     return { stop: () => { try { g.gain.setTargetAtTime(0, ctx.currentTime, 0.03); src.stop(ctx.currentTime + 0.12); } catch { /* ended */ } }, dur: buf.duration };

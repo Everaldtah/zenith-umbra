@@ -6,8 +6,11 @@ import * as THREE from 'three';
 import { sfx, type PlayOpts } from '../audio/Sfx';
 import { voice } from '../audio/Voice';
 import { isAbility } from '../data/heroes';
+import { FULL } from '../edition';
 import type { Actor } from '../game/Actor';
 import type { GameEvent, World } from '../game/World';
+import type { Spar } from '../game/spar';
+import { Announcer } from './Announcer';
 
 type Prev = { jump: number; land: number; alive: boolean; low: boolean; swoop: boolean; grind: boolean; burning: boolean; reload: number; spin: number; flying: boolean };
 const V = new THREE.Vector3();
@@ -18,12 +21,20 @@ export class Soundscape {
   private prev = new Map<number, Prev>();
   private hitMe = new Map<number, number>();    // enemy id -> when they last hurt the player
   private tSlow = 0;
-  private obj: Record<string, any> = {};
   private lastHitSnd = 0;
+  /** Minerva: the match's announcer lines (Announcer.ts); a line can wait a moment (a round's result first) */
+  private ann = new Announcer((key, ms = 0) => { if (ms) setTimeout(() => { if (this.w) voice.announce(key); }, ms); else voice.announce(key); },
+    (key, ms) => { const me = this.me; if (me) setTimeout(() => voice.say(me, key, 'chatter'), ms); });
+  /** the Training Grounds' Spar Arena (its rounds are announced too) */
+  private spar: Spar | null = null;
 
-  start(w: World, me: Actor | null) {
-    this.w = w; this.me = me; this.prev.clear(); this.hitMe.clear(); this.obj = {};
+  start(w: World, me: Actor | null, spar: Spar | null = null) {
+    this.w = w; this.me = me; this.spar = spar; this.prev.clear(); this.hitMe.clear(); this.ann.reset();
     voice.reset(); voice.me = me;
+    const open = Announcer.opening(w);
+    if (open) setTimeout(() => voice.announce(open), 400);
+    // the web edition plays no recorded sounds but Minerva's (and the guide's) lines: no space, no hero lines
+    if (!FULL) return;
     sfx.setSpace(w.map.id);
     const L = w.level;
     // occlusion: a wall between the listener and the sound muffles it; a floor between (upstairs / downstairs) more so
@@ -32,11 +43,11 @@ export class Soundscape {
       if (L.lineOfSight({ x: l.x, y: l.y, z: l.z }, { x: p.x, y: p.y + 0.8, z: p.z })) return 0;
       return Math.abs(p.y - l.y) > 3 ? 0.9 : 0.65;
     };
-    if (me) setTimeout(() => voice.say(me, 'select', 'chatter'), 900);
-    setTimeout(() => voice.announce('match_start'), 400);
+    // (in the Intro Guide Yuzu says hello in the guide's own words)
+    if (me && w.mode !== 'tutorial') setTimeout(() => voice.say(me, 'select', 'chatter'), 900);
   }
 
-  stop() { sfx.stopAllLoops(); voice.reset(); sfx.occlude = null; sfx.threat.clear(); this.w = null; }
+  stop() { sfx.stopAllLoops(); voice.reset(); sfx.occlude = null; sfx.threat.clear(); this.w = null; this.spar = null; }
 
   private rel(a: Actor | null | undefined): PlayOpts['rel'] {
     const me = this.me;
@@ -162,8 +173,11 @@ export class Soundscape {
       this.stimuli(w, a, rel);
     }
     sfx.endFrame();
-    this.objective(w, me);
+    this.ann.update(w, me, this.spar);
   }
+
+  /** the web edition: only the announcer runs (Soundscape.frame is the desktop edition's) */
+  announcer(w: World, me: Actor | null) { this.me = me; voice.me = me; this.ann.update(w, me, this.spar); }
 
   /** Overwatch's importance buckets: 1 HIGH, 2 NORMAL, 4-10 LOW, the rest culled; teammates sit in LOW */
   private threat(w: World, me: Actor | null) {
@@ -209,28 +223,5 @@ export class Soundscape {
     if (cur.low) a.sv.wasLowAt = t;
     if (rel === 'self' && cur.alive && !p.alive) voice.say(a, 'respawn', 'chatter');
     this.prev.set(a.id, cur);
-  }
-
-  /** the announcer and the player's objective calls, from the objective's state changes */
-  private objective(w: World, me: Actor | null) {
-    const O = this.obj, my = me?.team ?? 'zenith', t = w.time;
-    const once = (k: string, v: any, fn: () => void) => { if (O[k] !== undefined && O[k] !== v) fn(); O[k] = v; };
-    if (w.winner) { once('win', w.winner, () => voice.announce(w.winner === my ? 'victory' : 'defeat')); return; }
-    if (w.rules === 'control') {
-      const P = w.point, C = w.control;
-      once('open', t >= P.unlockAt && C.phase === 'fight', () => { if (t >= P.unlockAt && C.phase === 'fight') { voice.announce('point_open'); if (me) setTimeout(() => voice.say(me, 'attack_point', 'chatter'), 1600); } });
-      once('cap', P.capTeam, () => { if (P.capTeam) voice.announce(P.capTeam === my ? 'we_capture' : 'they_capture'); });
-      once('owner', P.owner, () => { if (P.owner) voice.announce(P.owner === my ? 'point_taken' : 'point_lost'); if (P.owner && P.owner !== my && me) setTimeout(() => voice.say(me, 'contest', 'chatter'), 1500); });
-      once('ot', C.overtime, () => { if (C.overtime) voice.announce('overtime'); });
-      once('wins', `${C.wins.zenith}-${C.wins.umbra}`, () => { const mine = C.wins[my], theirs = C.wins[my === 'zenith' ? 'umbra' : 'zenith']; voice.announce(mine > (O.mine ?? 0) ? 'round_won' : 'round_lost'); O.mine = mine; O.theirs = theirs; });
-      once('round', C.round, () => voice.announce(C.round >= 3 ? 'round_3' : 'round_2'));
-    } else if (w.rules === 'push') {
-      const M = w.push;
-      once('open', t >= M.unlockAt, () => { if (t >= M.unlockAt) { voice.announce('float_unlock'); if (me) setTimeout(() => voice.say(me, 'push', 'chatter'), 2600); } });
-      once('owner', M.owner, () => { if (M.owner) voice.announce(M.owner === my ? 'float_moving' : 'float_enemy'); });
-      once('con', M.contested, () => { if (M.contested) voice.announce('float_contested'); });
-    }
-    const left = w.timeLimit - t;
-    once('thirty', left < 30, () => { if (left < 30 && left > 0) voice.announce('thirty'); });
   }
 }

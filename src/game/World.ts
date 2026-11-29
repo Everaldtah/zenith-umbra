@@ -31,7 +31,8 @@ export const DEFLECT_SECS = 2, DEFLECT_MIN = 0.27;
 export const CLIMB_SECS = 2.2;
 /** Grand Dohyo: height of the rope wall above the ring floor (m) */
 export const RING_H = 8;
-export type Mode = 'training' | 'skirmish' | 'stadium' | 'spectate' | 'aitest' | 'campaign' | 'gallery' | 'quickplay' | 'competitive' | 'practice';
+/** (`tutorial`: the Intro Guide - the Proving Grounds with no objective, run by src/game/tutorial.ts) */
+export type Mode = 'training' | 'skirmish' | 'stadium' | 'spectate' | 'aitest' | 'campaign' | 'gallery' | 'quickplay' | 'competitive' | 'practice' | 'tutorial';
 /** how a match is won: the legacy single-round point (web build, AI lab), Overwatch-style Control (best of 3 rounds) or
  *  Mikoshi Rush (escort the festival float into the enemy's end) */
 export type Rules = 'legacy' | 'control' | 'push';
@@ -742,7 +743,7 @@ export class World {
     if (this.director) this.director.update(dt);
     else if (this.stadium) this.stadium.update(dt);
     else if (this.rules === 'push') this.updatePush(dt);
-    else if (this.mode !== 'training') this.updatePoint(dt);
+    else if (this.mode !== 'training' && this.mode !== 'tutorial') this.updatePoint(dt);
     for (const f of this.tickers) f(dt);
   }
 

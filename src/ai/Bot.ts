@@ -72,7 +72,7 @@ export class Bot {
     // the objective: the capture point, or (Mikoshi Rush) wherever the float is now
     const P: [number, number, number] = w.rules === 'push' ? [w.push.pos.x, w.push.pos.y, w.push.pos.z] : w.map.point;
     const campaign = w.mode === 'campaign';
-    const pointOpen = w.mode !== 'training' && !campaign && t > (w.rules === 'push' ? w.push.unlockAt : w.point.unlockAt) - 4;
+    const pointOpen = w.mode !== 'training' && w.mode !== 'tutorial' && !campaign && t > (w.rules === 'push' ? w.push.unlockAt : w.point.unlockAt) - 4;
     const hurt = a.health / a.maxHp;
     const role = a.def.role;
     // low with no healer close: detour to the nearest health pack that's up (the way players use them)

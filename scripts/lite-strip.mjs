@@ -3,7 +3,9 @@
 // itself and keeps everything.
 //   - anim/            the clip library and first-person clips (the web edition animates procedurally)
 //   - env/pbr/, fx/    CC0 map surfaces + HDRIs and gunfire sprites (desktop rendering)
-//   - sfx/             the recorded sound bank and voice lines (the web edition synthesises its sounds)
+//   - sfx/             the recorded sound bank and voice lines (the web edition synthesises its sounds) - except the
+//                      voice it does play: Minerva (sfx/vo/announcer) and Yuzu's Intro Guide lines (sfx/vo/yuzu/tut_*),
+//                      with bank.json cut down to them (src/audio/Bank.ts VOICE_ONLY)
 //   - Gantetsu, Hibiki, Tomoe, Hayate, Seiran (desktop roster)
 //   - the new maps     props, skies, textures, key art for Hanabi Harbor, Cloudstep Terraces, Kagura Avenue,
 //                      Sakura Lantern District, Starfall Observatory, Dawnforge Foundry
@@ -27,7 +29,24 @@ const rm = p => {
 const each = (dir, test) => { const d = path.join(DIST, dir); if (fs.existsSync(d)) for (const f of fs.readdirSync(d)) if (test(f)) rm(path.join(d, f)); };
 
 rm(path.join(DIST, 'anim'));
-rm(path.join(DIST, 'sfx'));
+// the bank minus the web edition's voice lines
+const SFX = path.join(DIST, 'sfx');
+const voiceOnly = (v, k) => v === 'announcer' || (v === 'yuzu' && k.startsWith('tut_'));
+if (fs.existsSync(SFX)) {
+  for (const f of fs.readdirSync(SFX)) if (f !== 'vo' && f !== 'bank.json') rm(path.join(SFX, f));
+  const VO = path.join(SFX, 'vo');
+  if (fs.existsSync(VO)) for (const v of fs.readdirSync(VO)) {
+    if (v === 'announcer') continue;
+    if (v !== 'yuzu') { rm(path.join(VO, v)); continue; }
+    for (const f of fs.readdirSync(path.join(VO, v))) if (!f.startsWith('tut_')) rm(path.join(VO, v, f));
+  }
+  const bj = path.join(SFX, 'bank.json');
+  if (fs.existsSync(bj)) {
+    const b = JSON.parse(fs.readFileSync(bj, 'utf8'));
+    const cut = o => Object.fromEntries(Object.entries(o ?? {}).map(([v, keys]) => [v, Object.fromEntries(Object.entries(keys).filter(([k]) => voiceOnly(v, k)))]).filter(([, keys]) => Object.keys(keys).length));
+    fs.writeFileSync(bj, JSON.stringify({ sfx: {}, vo: cut(b.vo), subs: cut(b.subs), banks: b.banks ?? {} }));
+  }
+}
 // the desktop edition's CC0 surfaces + HDRIs (env/pbr, ~55 MB) and gunfire sprites (fx): the web edition paints its
 // arenas with the generated textures and the studio-room lighting
 rm(path.join(DIST, 'env', 'pbr'));

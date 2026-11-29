@@ -6,6 +6,7 @@ import { mapsFor, mapFor } from '../data/maps';
 import { FULL } from '../edition';
 import { BASE } from '../render/Assets';
 import { sfx } from '../audio/Sfx';
+import { voice } from '../audio/Voice';
 import { OnlineSession, heroPool, type OnlineStart, type Seat, type SeatRole } from '../net/Online';
 import { TIER } from '../net/quality';
 import { loadCareer, saveCareer, rankOf, applyCompetitive, applyQuickPlay, skillFor, TIER_COLOR, PLACEMENTS, type RankRole } from '../game/ranks';
@@ -32,6 +33,8 @@ export class OnlineUI {
   private notice = '';
   private lastQ: { q: 'qp' | 'comp'; role: SeatRole } = { q: 'qp', role: 'flex' };
   private testing = '';
+  /** the session's phase at the last refresh (Minerva calls the match found and the hero select on the way in) */
+  private lastPhase = 'idle';
   constructor(public h: OnlineHost) {}
 
   private sess(): OnlineSession {
@@ -49,6 +52,11 @@ export class OnlineUI {
   }
   private refresh() {
     const s = this.session; if (!s || this.h.game.running) return;
+    if (s.phase === 'assemble' && this.lastPhase !== 'assemble') {
+      if (this.lastPhase === 'queue') { voice.announce('match_found'); setTimeout(() => voice.announce('hero_select'), 1600); }
+      else voice.announce('hero_select');
+    }
+    this.lastPhase = s.phase;
     if (s.phase === 'queue') this.queueScreen();
     else if (s.phase === 'assemble') this.assemble();
     else if (s.phase === 'idle' && this.h.root.querySelector('.online')) this.lobby();
