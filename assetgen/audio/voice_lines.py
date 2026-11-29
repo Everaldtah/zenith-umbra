@@ -137,6 +137,22 @@ LINES = {
         "a2": [("I see you!", S), ("Revealed!", S)],
         "kill": [("Bullseye!", S), ("Clean shot.", F), ("Top of the class.", F)],
         "kill_rival": [("Give my brother back!", X)],
+        # the Intro Guide (the user, 2026-11-29: "Minerva and Yuzu, like Athena and Tracer"): the new recruit plays Haruto on
+        # foot; Yuzu walks them round as their companion while Minerva runs it
+        "tut_hello": [("Volunteered is a strong word! Hi, new recruit. Stick with me, this is the fun part.", S)],
+        "tut_look_ok": [("Pretty, right? Okay, let's go!", F)],
+        "tut_sprint_ok": [("Woo! Feel that wind!", S)],
+        "tut_jump_ok": [("Up and over! Never gets old.", S)],
+        "tut_shoot_ok": [("Three for three! Nice shooting, recruit!", S)],
+        "tut_alt_ok": [("Bullseye. From way back here, too!", F)],
+        "tut_a1_ok": [("Ooh, smooth roll!", F)],
+        "tut_reload_ok": [("Fresh mag. Love that sound!", F)],
+        "tut_a2_ok": [("Nothing hides from the dawn.", F)],
+        "tut_ult_ok": [("Whoa! Now that is how you make an entrance!", S)],
+        "tut_obj_ok": [("Point's ours! Nobody touches it.", S)],
+        "tut_final": [("Stay with me. We've totally got this!", S)],
+        "tut_final_ok": [("That's all of them! Told you you'd be great.", S)],
+        "tut_bye": [("See you out there, recruit! Save me a spot on the point.", S)],
     },
     "hibiki": {
         **efforts(), **common(("My mix is fading, need healing!", "Losing the beat here, heal me up!"),

@@ -96,15 +96,17 @@ class Voice:
 
 
 @app.local_entrypoint()
-def main(probe: bool = False, only: str = "", takes: int = 3):
+def main(probe: bool = False, only: str = "", takes: int = 3, keys: str = ""):
     from voice_lines import CAST, LINES, DELIVERY
     vids = [v for v in LINES if not only or v in only.split(",")]
     if probe: vids = ["hibiki"]
     jobs = []
     for v in vids:
         lines = [(k, i, text, d) for k, ls in LINES[v].items() for i, (text, d) in enumerate(ls)]
+        if keys: lines = [l for l in lines if l[0] in keys.split(",")]   # only these keys (new lines for a voice)
         if probe: lines = [l for l in lines if (l[0], l[1]) in {("select", 0), ("ult", 0), ("kill", 1), ("heal_track", 0), ("death", 0), ("low_hp", 0)}]
         jobs.append((v, CAST[v], lines, DELIVERY, takes))
+    jobs = [j for j in jobs if j[2]]
     print(f"{len(jobs)} voices, {sum(len(j[2]) for j in jobs)} lines x {takes} takes")
     V = Voice()
     for (v, *_), res in zip(jobs, V.bank.starmap(jobs, return_exceptions=True)):
