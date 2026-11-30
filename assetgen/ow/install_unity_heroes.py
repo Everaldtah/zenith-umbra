@@ -70,6 +70,8 @@ for mat, epath in todo:
     if "_EMISSION" not in s2.split("m_InvalidKeywords")[0]:
         s2 = s2.replace("m_ValidKeywords: []\n", "m_ValidKeywords:\n  - _EMISSION\n", 1) if "m_ValidKeywords: []" in s2 \
             else s2.replace("m_ValidKeywords:\n", "m_ValidKeywords:\n  - _EMISSION\n", 1)
+    # URP validates a material on import and drops _EMISSION unless an emissive GI flag is set
+    s2 = re.sub(r"m_LightmapFlags: \d+", "m_LightmapFlags: 2", s2, count=1)
     if s2 == s: print("already wired", mat); continue
     open(mat, "w", encoding="utf-8", newline="").write(s2)
 print("materials wired:", len(todo))
