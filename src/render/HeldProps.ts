@@ -6,7 +6,7 @@
 // Frame: the animator lays anim.guns along the forearms (origin in the fist, +Z along the forearm / toward the aim in
 // first person, +Y up across it). A blade leaves the fist along +Z pitched up; a bow stands across it on Y, grip in the fist.
 import * as THREE from 'three';
-import { hasProp, loadManifest, propModel } from './Assets';
+import { authoredProp, hasProp, loadManifest, propModel } from './Assets';
 import { fitProp } from './TomoeProps';
 
 type Kind = 'blade' | 'bow' | 'arrow' | 'card';
@@ -182,6 +182,20 @@ function buildArrow(L: number, it: Item, body: THREE.Group) {
   }
 }
 
+/** the Blender-made arrow (an authored prop: shaft along +Z, head forward) in place of the procedural one once loaded:
+ *  the same length, its nock at the origin */
+function upgradeArrow(L: number, it: Item, body: THREE.Group) {
+  void (async () => {
+    await loadManifest();
+    if (!hasProp(it.id) || !authoredProp(it.id)) return;
+    const m = await propModel(it.id);
+    if (!m) return;
+    const len = it.size * L, fitted = fitProp(m, 'blade', len + 0.044 * L, true);
+    fitted.position.z += (len + 0.044 * L) / 2;
+    body.clear(); body.add(fitted);
+  })();
+}
+
 /** a paper talisman along +Z past the fingertips, its face up (+Y): cream paper, a red seal, a glowing border */
 function buildCard(L: number, it: Item, body: THREE.Group) {
   const len = it.size * L, w = len * 0.36;
@@ -197,7 +211,7 @@ export function buildHeld(modelHeight: number, it: Item): HeldProp {
   g.userData.body = body;
   if (it.id === 'prop_hayate_nodachi') { const sh = buildShuriken(L); g.add(sh); g.userData.swap = sh; }
   if (it.kind === 'blade') { buildBlade(L, it, body); body.rotation.x = it.pitch ?? -0.5; }
-  else if (it.kind === 'arrow') { buildArrow(L, it, body); g.userData.arrow = true; return { group: g, kind: it.kind }; }
+  else if (it.kind === 'arrow') { buildArrow(L, it, body); g.userData.arrow = true; upgradeArrow(L, it, body); return { group: g, kind: it.kind }; }
   else if (it.kind === 'card') { buildCard(L, it, body); g.userData.card = true; }
   else buildBow(L, it, body);
   void (async () => {
@@ -209,10 +223,11 @@ export function buildHeld(modelHeight: number, it: Item): HeldProp {
     const len = it.size * L;
     // fitProp lays the long axis on +Z (the thin grip end back) and centres it; a blade then slides forward so the
     // grip sits in the fist, a bow is stood up across the forearm (long axis on Y) with its middle in the fist
-    const fitted = fitProp(m, 'blade', len);
+    const auth = authoredProp(id);
+    const fitted = fitProp(m, 'blade', len, auth);
     const wrap = new THREE.Group(); wrap.add(fitted);
-    // (the fallback prop fits the right way round on its own)
-    if (it.flip && id === it.id) { const inner = new THREE.Group(); inner.add(fitted); inner.rotation.y = Math.PI; fitted.position.set(0, 0, 0); wrap.add(inner); if (it.kind === 'blade') inner.position.z += len * 0.38; }
+    // (the fallback prop fits the right way round on its own; a Blender-authored one is modelled the right way round)
+    if (it.flip && id === it.id && !auth) { const inner = new THREE.Group(); inner.add(fitted); inner.rotation.y = Math.PI; fitted.position.set(0, 0, 0); wrap.add(inner); if (it.kind === 'blade') inner.position.z += len * 0.38; }
     else if (it.kind === 'blade') fitted.position.z += len * 0.38;
     // the card: fitted like a blade (length on +Z, width on +Y), rolled flat so its face is up, out past the fingertips
     else if (it.kind === 'card') { fitted.position.z += len * 0.5; wrap.rotation.z = Math.PI / 2; wrap.position.y = 0.02 * L; }   // up at the fingers

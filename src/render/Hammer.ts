@@ -2,7 +2,7 @@
 // Local frame: the haft runs up +Y from the pommel (origin); the head sits across the top with its striking face on +X
 // (the swing direction) and the rocket nozzle on -X, which flares while a swing is in flight.
 import * as THREE from 'three';
-import { hasProp, loadManifest, propModel } from './Assets';
+import { authoredProp, hasProp, loadManifest, modelInfo, propModel } from './Assets';
 import { fitProp } from './TomoeProps';
 
 export interface HammerProp { group: THREE.Group; len: number; flame: THREE.Mesh; core: THREE.MeshStandardMaterial; sword?: boolean }
@@ -85,7 +85,8 @@ function upgradeHammer(g: THREE.Group, flame: THREE.Mesh, len: number, L: number
     const box = new THREE.Box3().setFromObject(m);
     const s = len * 1.08 / Math.max(1e-6, box.max.y - box.min.y);     // a touch longer than the procedural haft: Reinhardt-sized
     m.scale.setScalar(s); m.position.y = -box.min.y * s;
-    m.traverse(o => { const me = o as THREE.Mesh; if (me.isMesh) { me.castShadow = true; const mt = me.material as THREE.MeshStandardMaterial; if (mt?.isMeshStandardMaterial) { mt.metalnessMap = null; mt.metalness = 0.45; mt.roughness = 0.34; mt.needsUpdate = true; } } });
+    const auth = authoredProp('prop_tenkai_hammer');            // (Blender-made: its painted roughness / metal map stays)
+    m.traverse(o => { const me = o as THREE.Mesh; if (me.isMesh) { me.castShadow = true; const mt = me.material as THREE.MeshStandardMaterial; if (mt?.isMeshStandardMaterial && !auth) { mt.metalnessMap = null; mt.metalness = 0.45; mt.roughness = 0.34; mt.needsUpdate = true; } } });
     for (const c of [...g.children]) if (c !== flame) g.remove(c);
     g.add(m);
     // the nozzle: the -X end of the head
@@ -107,7 +108,27 @@ export function buildBlaster(modelHeight: number): THREE.Group {
   add(new THREE.BoxGeometry(0.028 * L, 0.06 * L, 0.03 * L), dark, 0, -0.012 * L, 0.0, -0.25);        // grip
   add(new THREE.BoxGeometry(0.038 * L, 0.012 * L, 0.1 * L), gold, 0, 0.058 * L, 0.05 * L);           // top rail
   add(new THREE.SphereGeometry(0.012 * L, 10, 8), core, 0.018 * L, 0.03 * L, 0.06 * L);               // sun cell
+  upgradeBlaster(g, L);
   return g;
+}
+
+/** the authored props are modelled in metres on their hero: the scale that takes them into a rig's model units */
+const heroScale = (hero: string, L: number) => L / (modelInfo(hero)?.height ?? L);
+
+/**
+ * The Sunspark Blaster, modelled in Blender after Haruto's art (prop_haruto_blaster: grip at the origin, barrel +Z, top
+ * +Y, metres on a 1.75 m pilot) in place of the five-primitive sidearm once loaded. The mount scales the gun group by 1.5
+ * for the primitive kit; the real model reads right a little smaller than that (x1.35 of life size).
+ */
+function upgradeBlaster(g: THREE.Group, L: number) {
+  void (async () => {
+    await loadManifest();
+    if (!hasProp('prop_haruto_blaster')) return;
+    const m = await propModel('prop_haruto_blaster');
+    if (!m) return;
+    m.scale.setScalar(heroScale('haruto', L) * 1.35 / 1.5);
+    g.clear(); g.add(m);
+  })();
 }
 
 export interface ChaingunProp { group: THREE.Group; spin: THREE.Group; flash: THREE.Mesh; core: THREE.MeshStandardMaterial; len: number; }
@@ -182,6 +203,8 @@ export function buildChaingun(modelHeight: number, side: 'L' | 'R'): ChaingunPro
 const GUN_ROLL: Record<string, number> = { prop_gantetsu_hanabi: Math.PI };
 /** how much of the gun's length, from the muzzle back, is the barrel cluster that spins (the rest is the receiver) */
 const GUN_BARREL: Record<string, number> = { prop_gantetsu_hinoko_v2: 0.4, prop_gantetsu_hanabi_v2: 0.36 };
+/** the Blender-made pair (authored props): the front 38 % of the gun is the six-barrel cluster, nothing else */
+const AUTHORED_BARREL = 0.38;
 
 function upgradeChaingun(prop: ChaingunProp, id0: string, L: number) {
   void (async () => {
@@ -193,10 +216,11 @@ function upgradeChaingun(prop: ChaingunProp, id0: string, L: number) {
     const m = await propModel(id);
     if (!m) return;
     const size = 0.46 * L;
-    const fitted = fitProp(m, 'gun', size);
+    const auth = authoredProp(id);
+    const fitted = fitProp(m, 'gun', size, auth);
     // fitProp decides "up" by which side of the gun reaches further out; Hanabi's tall carry handle out-reaches its drum
     // magazine, so it comes out upside down - rolled over here (checked in the Hero Viewer, profile view)
-    fitted.rotation.z = GUN_ROLL[id] ?? 0;
+    if (!auth) fitted.rotation.z = GUN_ROLL[id] ?? 0;
     const g = prop.group;
     // bake the fitted model into gun-frame geometry
     const holder = new THREE.Group(); holder.add(fitted); holder.updateMatrixWorld(true);
@@ -212,7 +236,7 @@ function upgradeChaingun(prop: ChaingunProp, id0: string, L: number) {
     for (const p of parts) { p.geo.computeBoundingBox(); box.union(p.geo.boundingBox!); }
     // the grip: a quarter of the way along from the back, the receiver sitting just above the fist
     const off = new THREE.Vector3(-(box.min.x + box.max.x) / 2, -(box.min.y + (box.max.y - box.min.y) * 0.3), -(box.min.z + (box.max.z - box.min.z) * 0.22));
-    const zCut = box.max.z + off.z - (box.max.z - box.min.z) * (GUN_BARREL[id] ?? 0.38);
+    const zCut = box.max.z + off.z - (box.max.z - box.min.z) * (auth ? AUTHORED_BARREL : GUN_BARREL[id] ?? 0.38);
     const keepMeshes: THREE.Mesh[] = [], barrelMeshes: THREE.Mesh[] = [];
     const ax = new THREE.Vector2(), bb = new THREE.Box2();
     bb.makeEmpty();
@@ -275,7 +299,38 @@ export function buildSonicAmp(modelHeight: number): ChaingunProp {
   const flash = new THREE.Mesh(new THREE.RingGeometry(0.03 * L, 0.07 * L, 24), new THREE.MeshBasicMaterial({ color: '#bffcff', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   flash.position.set(0, cy, bz + 0.045 * L); flash.visible = false; g.add(flash);
   add(new THREE.BoxGeometry(0.03 * L, 0.045 * L, 0.05 * L), dark, 0, -0.005 * L, 0);
-  return { group: g, spin, flash, core, len: bz + 0.05 * L };
+  const prop: ChaingunProp = { group: g, spin, flash, core, len: bz + 0.05 * L };
+  upgradeAmp(prop, L);
+  return prop;
+}
+
+/**
+ * Hibiki's Subwoofer Blaster modelled in Blender (prop_hibiki_amp, metres on him, the procedural frame): the housing in
+ * place of the boxes, its woofer cone (the `cone` node) hung in the pump group so it still kicks on every round, and the
+ * one painted material as the glow the renderer tints with the track (its emissive map is a white mask).
+ */
+function upgradeAmp(prop: ChaingunProp, L: number) {
+  void (async () => {
+    await loadManifest();
+    if (!hasProp('prop_hibiki_amp')) return;
+    const m = await propModel('prop_hibiki_amp');
+    if (!m) return;
+    m.scale.setScalar(heroScale('hibiki', L)); m.updateMatrixWorld(true);
+    const cone = m.getObjectByName('cone');
+    const g = prop.group;
+    for (const c of [...g.children]) if (c !== prop.flash && c !== prop.spin) g.remove(c);
+    g.add(m);
+    let mat: THREE.MeshStandardMaterial | null = null;
+    m.traverse(o => { const me = o as THREE.Mesh; if (me.isMesh && (me.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) mat = me.material as THREE.MeshStandardMaterial; });
+    if (cone) {
+      const p = cone.getWorldPosition(new THREE.Vector3()), q = cone.getWorldQuaternion(new THREE.Quaternion());
+      prop.spin.clear(); prop.spin.position.set(p.x, p.y, p.z);
+      prop.spin.add(cone); cone.position.set(0, 0, 0); cone.quaternion.copy(q); cone.scale.setScalar(m.scale.x);
+      prop.len = p.z + 0.032 * L;                                // the renderer pumps the cone from len - 0.032 L
+      prop.flash.position.set(p.x, p.y, p.z + 0.027 * L);
+    }
+    if (mat) { const mt = mat as THREE.MeshStandardMaterial; mt.emissive.set('#39d6ff'); mt.emissiveIntensity = 2.2; prop.core = mt; }
+  })();
 }
 
 export interface SkateProp { group: THREE.Group; wheels: THREE.Mesh[]; glow: THREE.MeshStandardMaterial }
@@ -293,5 +348,31 @@ export function buildMagSkate(modelHeight: number): SkateProp {
   const wheels: THREE.Mesh[] = [];
   const wg = new THREE.CylinderGeometry(0.024 * L, 0.024 * L, 0.022 * L, 18).rotateZ(Math.PI / 2);
   for (let k = 0; k < 4; k++) { const w = new THREE.Mesh(wg, glow); w.position.set(0, 0.022 * L, -0.068 * L + k * 0.058 * L); g.add(w); wheels.push(w); }
-  return { group: g, wheels, glow };
+  const prop: SkateProp = { group: g, wheels, glow };
+  upgradeSkate(prop, L);
+  return prop;
+}
+
+/**
+ * The Blender mag-skate (prop_hibiki_skate: toe +Z, wheels wheel0..wheel3 each on its own axle): sized and seated like the
+ * procedural one (wheels on the ground, chassis under the shoe), its wheels taking over the spin and its painted material
+ * the track-tinted glow.
+ */
+function upgradeSkate(prop: SkateProp, L: number) {
+  void (async () => {
+    await loadManifest();
+    if (!hasProp('prop_hibiki_skate')) return;
+    const m = await propModel('prop_hibiki_skate');
+    if (!m) return;
+    const box = new THREE.Box3().setFromObject(m);
+    const s = 0.21 * L / Math.max(1e-6, box.max.z - box.min.z);
+    m.scale.setScalar(s);
+    m.position.set(-(box.min.x + box.max.x) / 2 * s, -box.min.y * s - 0.002 * L, 0.02 * L - (box.min.z + box.max.z) / 2 * s);
+    const g = prop.group;
+    g.clear(); g.add(m);
+    const wheels: THREE.Mesh[] = [];
+    for (let k = 0; k < 4; k++) { const w = m.getObjectByName('wheel' + k) as THREE.Mesh | undefined; if (w) wheels.push(w); }
+    if (wheels.length) { prop.wheels.length = 0; prop.wheels.push(...wheels); }
+    m.traverse(o => { const me = o as THREE.Mesh; if (me.isMesh && (me.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) prop.glow = me.material as THREE.MeshStandardMaterial; });
+  })();
 }

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { Actor } from '../game/Actor';
 import { Animator, REAP_SECS, REAP_STOP, type AnimState } from './Animator';
-import { hasModel, hasProp, heroModel, loadManifest, modelInfo, propModel, type EyeInfo } from './Assets';
+import { authoredProp, hasModel, hasProp, heroModel, loadManifest, modelInfo, propModel, type EyeInfo } from './Assets';
 import { Eyelids, EyeGlow } from './Eyes';
 import { animLib, animLibrary } from './ClipLibrary';
 import { buildHammer, buildBlaster, buildChaingun, buildSonicAmp, buildMagSkate, fitGreatsword, type HammerProp, type ChaingunProp, type SkateProp } from './Hammer';
@@ -234,7 +234,7 @@ export class CharacterView {
   private tideMarked = false;
   /** called back from the dead ('reborn'): the golden translucent figure until the guard ends, then solid with a ring */
   private reborn = false;
-  private rebornSnap: { m: THREE.MeshStandardMaterial; color: number; emissive: number; ei: number; tr: boolean; op: number; dw: boolean }[] = [];
+  private rebornSnap: { m: THREE.MeshStandardMaterial; color: number; emissive: number; ei: number; em: THREE.Texture | null; tr: boolean; op: number; dw: boolean }[] = [];
   onRebornSolid?: (a: Actor) => void;
   /** a hologram (a summoned effigy, HeroDef.holo): tinted, emissive and translucent, rising in and fading out */
   private get holo() { return this.actor.def.holo; }
@@ -398,7 +398,7 @@ export class CharacterView {
     for (let i = 0; i < 2; i++) {
       const m = await propModel(id);
       if (!m || !this.bracers[i]) return;
-      this.bracers[i].add(fitProp(m, 'blade', 0.17 * L));
+      this.bracers[i].add(fitProp(m, 'blade', 0.17 * L, authoredProp(id)));
     }
   }
 
@@ -507,8 +507,10 @@ export class CharacterView {
             (g.userData.body as THREE.Object3D).traverse(o => {
               const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
               if (!m || !('emissive' in m)) return;
-              m.userData.e0 ??= [m.emissive.getHex(), m.emissiveIntensity];          // its own glow, restored after
-              if (k > 0) { m.emissive.set('#b36bff'); m.emissiveIntensity = k; } else { m.emissive.setHex(m.userData.e0[0]); m.emissiveIntensity = m.userData.e0[1]; }
+              m.userData.e0 ??= [m.emissive.getHex(), m.emissiveIntensity, m.emissiveMap];   // its own glow, restored after
+              // (the whole blade burns: a painted prop's glow map would keep the violet to its edge line)
+              if (k > 0) { m.emissive.set('#b36bff'); m.emissiveIntensity = k; m.emissiveMap = null; } else { m.emissive.setHex(m.userData.e0[0]); m.emissiveIntensity = m.userData.e0[1]; m.emissiveMap = m.userData.e0[2]; }
+              m.needsUpdate = true;
             });
           }
         }
@@ -714,10 +716,16 @@ export class CharacterView {
         // generated PBR maps carry noisy per-pixel metalness: it mirrors the environment in white/black blotches on
         // cloth and skin. Keep metal only on mechs (and even then subdued); everything is opaque.
         const mech = this.actor.def.frame === 'mech';
-        // the generated metal/roughness texture is noise: uniform values per body type read far cleaner (cel-style)
-        sm.metalnessMap = null; sm.roughnessMap = null;
-        sm.metalness = mech ? 0.35 : 0.04;
-        sm.roughness = mech ? 0.42 : 0.72;
+        // the generated metal/roughness texture is noise: uniform values per body type read far cleaner (cel-style).
+        // A repainted hero (material `*_ow`: the Overwatch-style texture set, assetgen weapons/heroes) has a painted,
+        // clean roughness / metal map - gold trims really are metal - and its own emissive map (self-light + glow parts)
+        const ow = sm.name.endsWith('_ow');
+        if (ow) { sm.metalness = 1; sm.roughness = 1; }
+        else {
+          sm.metalnessMap = null; sm.roughnessMap = null;
+          sm.metalness = mech ? 0.35 : 0.04;
+          sm.roughness = mech ? 0.42 : 0.72;
+        }
         sm.transparent = false; sm.opacity = 1; sm.alphaTest = 0; sm.depthWrite = true; sm.alphaMap = null;
         // baked normal / AO maps from image-to-3D light in patches without proper tangents (Draco drops them)
         sm.normalMap = null; sm.aoMap = null; sm.bumpMap = null;
@@ -728,7 +736,7 @@ export class CharacterView {
         sm.envMapIntensity = 0.6;
         // a hint of self-light keeps dark heroes readable; near-white suits (Mirei) would bloom flat, so they get far less
         if (sm.map && !sm.emissiveMap) { sm.emissive = new THREE.Color(0xffffff); sm.emissiveMap = sm.map; sm.emissiveIntensity = BRIGHT_SUITS.has(this.actor.def.id) ? 0.04 : 0.16; }
-        if (BRIGHT_SUITS.has(this.actor.def.id)) { sm.roughness = 0.55; sm.envMapIntensity = 0.45; }
+        if (BRIGHT_SUITS.has(this.actor.def.id)) { if (!ow) sm.roughness = 0.55; sm.envMapIntensity = 0.45; }
         sm.needsUpdate = true;
       }
     }
@@ -907,11 +915,13 @@ export class CharacterView {
         for (const mt of this.mats) {
           const m = mt as THREE.MeshStandardMaterial;
           if (!m.isMeshStandardMaterial) continue;
-          this.rebornSnap.push({ m, color: m.color.getHex(), emissive: m.emissive.getHex(), ei: m.emissiveIntensity, tr: m.transparent, op: m.opacity, dw: m.depthWrite });
+          this.rebornSnap.push({ m, color: m.color.getHex(), emissive: m.emissive.getHex(), ei: m.emissiveIntensity, em: m.emissiveMap, tr: m.transparent, op: m.opacity, dw: m.depthWrite });
+          // (a repainted hero's emissive map is its glow parts only: the golden figure lights the whole albedo, as before)
+          if (m.map) m.emissiveMap = m.map;
           m.color.copy(gold); m.emissive.copy(gold); m.emissiveIntensity = 0.7; m.transparent = true; m.opacity = 0.6; m.depthWrite = true; m.needsUpdate = true;
         }
       } else {
-        for (const r of this.rebornSnap) { r.m.color.setHex(r.color); r.m.emissive.setHex(r.emissive); r.m.emissiveIntensity = r.ei; r.m.transparent = r.tr; r.m.opacity = r.op; r.m.depthWrite = r.dw; r.m.needsUpdate = true; }
+        for (const r of this.rebornSnap) { r.m.color.setHex(r.color); r.m.emissive.setHex(r.emissive); r.m.emissiveIntensity = r.ei; r.m.emissiveMap = r.em; r.m.transparent = r.tr; r.m.opacity = r.op; r.m.depthWrite = r.dw; r.m.needsUpdate = true; }
         this.rebornSnap = [];
         this.onRebornSolid?.(a);
       }

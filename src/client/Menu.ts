@@ -49,6 +49,13 @@ export function emblem(rating: number, games: number, size = 64) {
   return `<div class="emblem" style="--c:${col};--s:${size}px"><i></i><b>${r.placed ? r.division : '?'}</b></div>`;
 }
 
+/** the role badge on a hero-select portrait (top-left, Overwatch-style): a shield for tanks, a blade for damage, a cross for support */
+const ROLE_ICON: Record<string, string> = {
+  tank: '<svg class="role" viewBox="0 0 16 16"><path d="M8 1 14 3.5V8c0 3.4-2.6 5.9-6 7-3.4-1.1-6-3.6-6-7V3.5Z"/></svg>',
+  dps: '<svg class="role" viewBox="0 0 16 16"><path d="M13.5 1.5 15 1l-.5 1.5L6 11l-1-1ZM4.2 9.4l2.4 2.4-1.2 1.2-.9-.6-2.1 2.1-1-1 2.1-2.1-.6-.9Z"/></svg>',
+  support: '<svg class="role" viewBox="0 0 16 16"><path d="M6 1h4v5h5v4h-5v5H6v-5H1V6h5Z"/></svg>',
+};
+
 export class Menu {
   root = h('<div class="menu"></div>');
   mode: Mode = FULL ? 'quickplay' : 'skirmish';
@@ -342,7 +349,7 @@ export class Menu {
 
   heroCard(d: HeroDef) {
     return `<div class="hc ${d.team} ${d.id === this.hero ? 'sel' : ''}" data-h="${d.id}" style="--c:${d.color}">
-      <img src="${BASE}img/portrait_${d.id}.webp" onerror="this.style.visibility='hidden'"><b>${d.name}</b><small>${d.role.toUpperCase()}</small></div>`;
+      <img src="${BASE}img/portrait_${d.id}.webp" onerror="this.style.visibility='hidden'">${ROLE_ICON[d.role] ?? ''}<b>${d.name}</b><small>${d.role.toUpperCase()}</small></div>`;
   }
 
   heroDetail(d: HeroDef) {
@@ -372,7 +379,9 @@ export class Menu {
   heroSelect(swap = false, browse = false) {
     if (!swap && !browse) voice.announce('hero_select');
     const roleOk = (x: HeroDef) => !this.queue || this.role === 'flex' || x.role === ROLE_HERO[this.role as RankRole];
-    const team = (t: string) => HEROES.filter(x => x.team === t && roleOk(x)).map(x => this.heroCard(x)).join('');
+    // tank, damage, support - Overwatch's roster order, within each side
+    const ROLE_ORDER: Record<string, number> = { tank: 0, dps: 1, support: 2 };
+    const team = (t: string) => HEROES.filter(x => x.team === t && roleOk(x)).sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role]).map(x => this.heroCard(x)).join('');
     if (!roleOk(HERO[this.hero])) this.hero = HEROES.find(roleOk)!.id;
     this.show(`<div class="select">
       <div class="grid"><h3 class="zenith">ZENITH VANGUARD <small>heroes</small></h3><div class="row">${team('zenith')}</div>

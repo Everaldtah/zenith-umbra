@@ -4,7 +4,7 @@
 // TRELLIS.2 prop generated from her model sheet (public/models/prop_tomoe_*.glb) when the manifest has it.
 import * as THREE from 'three';
 import type { ChaingunProp, HammerProp } from './Hammer';
-import { hasProp, loadManifest, propModel } from './Assets';
+import { authoredProp, hasProp, loadManifest, propModel } from './Assets';
 
 const mats = () => ({
   white: new THREE.MeshStandardMaterial({ color: '#f3f1ec', metalness: 0.2, roughness: 0.32 }),
@@ -100,15 +100,26 @@ function upgrade(body: THREE.Group, id: string, kind: Kind, size: number, at: TH
     if (!hasProp(id)) return;
     const m = await propModel(id);
     if (!m) return;
-    const fitted = fitProp(m, kind, size);
+    const fitted = fitProp(m, kind, size, authoredProp(id));
     fitted.position.add(at);
     body.clear();
     body.add(fitted);
   })();
 }
 
-export function fitProp(m: THREE.Object3D, kind: Kind, size: number): THREE.Object3D {
+export function fitProp(m: THREE.Object3D, kind: Kind, size: number, authored = false): THREE.Object3D {
   m.updateMatrixWorld(true);
+  if (authored) {
+    // modelled in the held frame already (long axis +Z - an axe's haft +Y from the pommel): centred on its box (the axe
+    // hangs from its pommel) and scaled to `size` along that axis, no re-orientation
+    const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3());
+    m.traverse(o => { const me = o as THREE.Mesh; if (me.isMesh) me.castShadow = true; });
+    if (kind === 'axe') m.position.y -= box.min.y; else m.position.sub(c);
+    const wrap = new THREE.Group(), inner = new THREE.Group();
+    inner.add(m); wrap.add(inner);
+    wrap.scale.setScalar(size / Math.max(1e-6, kind === 'axe' ? box.max.y - box.min.y : box.max.z - box.min.z));
+    return wrap;
+  }
   const pts: THREE.Vector3[] = [];
   m.traverse(o => {
     const me = o as THREE.Mesh;

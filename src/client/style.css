@@ -29,10 +29,14 @@ kbd { font: 700 12px Orbitron; background: #1b2233; border: 1px solid #334; padd
 h3.zenith, h2.zenith, .zenith b { color: var(--z); } h3.umbra, h2.umbra { color: var(--u); }
 .row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
 .hc { position: relative; aspect-ratio: 3/4; background: #111; border: 2px solid transparent; cursor: pointer; overflow: hidden; clip-path: polygon(0 0, 100% 0, 100% 88%, 88% 100%, 0 100%); transition: .15s; }
-.hc img { width: 100%; height: 100%; object-fit: cover; filter: saturate(.8); }
+.hc img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; filter: brightness(.86); transition: filter .15s; }
+/* Overwatch-style select portraits: renders of the in-game model, full colour; the hovered one brightens and lifts, the
+   picked one is outlined in the hero's colour with a glow; a role badge rides the top-left corner */
+.hc .role { position: absolute; left: 6px; top: 6px; width: 16px; height: 16px; fill: #fff; opacity: .85; filter: drop-shadow(0 1px 2px #000); }
 .hc b { position: absolute; left: 6px; bottom: 18px; font-size: 16px; text-shadow: 0 2px 4px #000; } .hc small { position: absolute; left: 6px; bottom: 4px; font-size: 11px; opacity: .8; letter-spacing: .1em; }
 .hc.zenith { box-shadow: inset 0 -40px 30px -10px rgba(92,200,255,.35); } .hc.umbra { box-shadow: inset 0 -40px 30px -10px rgba(255,59,92,.35); }
-.hc:hover { transform: translateY(-3px); } .hc.sel { border-color: var(--c); } .hc.sel img { filter: saturate(1.2); }
+.hc:hover { transform: translateY(-3px); } .hc:hover img { filter: brightness(1.04); }
+.hc.sel { border-color: var(--c); box-shadow: inset 0 0 16px 1px var(--c), inset 0 0 0 1px rgba(255,255,255,.35); }   /* (inset: the corner-cut clip-path would clip an outer glow) */ .hc.sel img { filter: brightness(1.08) saturate(1.08); }
 .detail { overflow: auto; padding: 30px 40px 0 10px; }
 .hd { display: grid; grid-template-columns: 38% 1fr; gap: 24px; }
 .hd .art { background-size: cover; background-position: center top; min-height: 70vh; border: 1px solid var(--line); box-shadow: 0 0 40px -10px var(--c); }

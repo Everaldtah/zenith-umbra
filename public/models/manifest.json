@@ -1275,16 +1275,20 @@
    "height": 1
   },
   "prop_tomoe_axe": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
   },
   "prop_tomoe_blade": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
   },
   "prop_tomoe_shotgun": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
   },
   "prop_tenkai_hammer": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
   },
   "prop_lantern_post": {
    "height": 1
@@ -1320,13 +1324,16 @@
    "height": 1
   },
   "prop_yuzu_bow": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
   },
   "prop_seiran_bow": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
   },
   "prop_raijin_katana": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
   },
   "prop_gantetsu_hinoko": {
    "height": 1
@@ -1335,7 +1342,8 @@
    "height": 1
   },
   "prop_hayate_nodachi": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
   },
   "prop_mile_payload": {
    "height": 1
@@ -1353,13 +1361,16 @@
    "height": 1
   },
   "prop_kaien_talisman": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
   },
   "prop_gantetsu_hinoko_v2": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
   },
   "prop_gantetsu_hanabi_v2": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
   },
   "prop_chain_link": {
    "height": 1
@@ -1380,13 +1391,36 @@
    "height": 1
   },
   "prop_enra_chainblade": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
   },
   "prop_enra_bracer": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
   },
   "prop_hayate_shuriken_v2": {
-   "height": 1
+   "height": 1,
+   "frame": "authored"
+  },
+  "prop_haruto_blaster": {
+   "height": 1,
+   "frame": "authored"
+  },
+  "prop_yuzu_arrow": {
+   "height": 1,
+   "frame": "authored"
+  },
+  "prop_seiran_arrow": {
+   "height": 1,
+   "frame": "authored"
+  },
+  "prop_hibiki_amp": {
+   "height": 1,
+   "frame": "authored"
+  },
+  "prop_hibiki_skate": {
+   "height": 1,
+   "frame": "authored"
   }
  },
  "textures": [
