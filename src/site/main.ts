@@ -4,6 +4,7 @@ import { HEROES, HERO, type HeroDef } from '../data/heroes';
 import { PLAY_MAPS } from '../data/maps';
 import { FILM_CHAPTERS } from './film';
 import { TWIN_CHAPTERS } from './film_twin';
+import { INTRO_CHAPTERS } from './film_intro';
 import { sfx } from '../audio/Sfx';
 
 const B = import.meta.env.BASE_URL;
@@ -13,10 +14,13 @@ const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigat
 
 // the films, newest first: each gets its own player + chapter list (the first one is the site's header teaser)
 const FILMS = [
-  { id: 'twin', anchor: 'film', title: 'TWIN DRAGONS', isNew: true, src: 'twin_dragons', poster: 'twin_poster', chapters: TWIN_CHAPTERS,
+  { id: 'intro', anchor: 'film-intro', title: 'ZENITH VS UMBRA', isNew: true, src: 'anime_intro', poster: 'intro_poster', subs: false, chapters: INTRO_CHAPTERS,
+    tag: 'Every rivalry. One eclipse. Ninety seconds.',
+    lead: 'The anime intro: under a black sun, the Zenith Vanguard and the Umbra Syndicate settle every rivalry in ninety seconds - Tenkai-Oh against Gorgoth, Mirei against Lady Nocturne, Raijin against Enra, the Koryu brothers at the falls - until the last beam brings back the dawn.' },
+  { id: 'twin', anchor: 'film', title: 'TWIN DRAGONS', isNew: false, src: 'twin_dragons', poster: 'twin_poster', subs: true, chapters: TWIN_CHAPTERS,
     tag: 'Two brothers. One waterfall. Two dragons that will not fight each other.',
     lead: 'A ten-minute anime film about the Koryu brothers, Hayate and Seiran: two koi raised beneath the Dragon Gate falls, the trial that chose the younger son, the storm night the river turned red - and the masked cyber-ninja who comes back years later for his brother. Every shot painted and animated with Grok Imagine, voiced and scored for the film.' },
-  { id: 'eclipse', anchor: 'film-sun', title: 'THE SUN THAT REFUSED TO SET', isNew: false, src: 'eclipse', poster: 'eclipse_poster', chapters: FILM_CHAPTERS,
+  { id: 'eclipse', anchor: 'film-sun', title: 'THE SUN THAT REFUSED TO SET', isNew: false, src: 'eclipse', poster: 'eclipse_poster', subs: true, chapters: FILM_CHAPTERS,
     tag: 'Ten heroes and villains. One black sun. A robot the size of a city.',
     lead: 'A ten-minute anime film in the spirit of late-90s mecha cinema and hot-blooded super-robot shows: the Eclipse that broke the world, how every hero and villain got their scars, and the dawn that Tenkai-Oh drags back into the sky. Painted keyframes brought to life with Grok Imagine, Kling 3 and Gemini Omni, voiced and scored for the film.' },
 ];
@@ -24,8 +28,8 @@ const stamp = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60))
 const filmBlock = (f: typeof FILMS[number]) => `<section id="${f.anchor}" class="film" data-film="${f.id}"><h2>${f.isNew ? '<span class="new">NEW</span>' : ''}${f.title}</h2>
   <p class="lead">${f.lead}</p>
   <div class="player"><video controls preload="metadata" playsinline poster="${B}film/${f.poster}.webp">
-    <source src="${B}film/${f.src}.mp4" type="video/mp4">
-    <track kind="subtitles" srclang="en" label="English" src="${B}film/${f.src}.vtt" default></video></div>
+    <source src="${B}film/${f.src}.mp4" type="video/mp4">${f.subs ? `
+    <track kind="subtitles" srclang="en" label="English" src="${B}film/${f.src}.vtt" default>` : ''}</video></div>
   <div class="chapters">${f.chapters.map(([t, n]) => `<button data-t="${t}"><b>${stamp(t)}</b>${n}</button>`).join('')}</div>
 </section>`;
 
@@ -37,10 +41,10 @@ function heroCard(h: HeroDef) {
 
 document.getElementById('site')!.innerHTML = `
 <header class="nav"><a class="brand" href="#top"><b>ZENITH</b><i>//</i><em>UMBRA</em></a>
-  <nav><a href="#film">Watch <span class="new sm">NEW</span></a><a href="#heroes">Heroes</a><a href="#rivals">Rivals</a><a href="#maps">Maps</a><a href="#campaign">Campaign</a><a href="#download" class="cta">Download</a></nav></header>
+  <nav><a href="#film-intro">Watch <span class="new sm">NEW</span></a><a href="#heroes">Heroes</a><a href="#rivals">Rivals</a><a href="#maps">Maps</a><a href="#campaign">Campaign</a><a href="#download" class="cta">Download</a></nav></header>
 <section id="top" class="teaser">
-  <video class="tv" autoplay muted loop playsinline preload="auto" poster="${B}film/twin_poster.webp"><source src="${B}film/twin_teaser.mp4" type="video/mp4"></video>
-  <div class="tcap"><small><span class="new">NEW FILM OUT NOW</span>A ZENITH//UMBRA ANIME FILM</small><h2>${FILMS[0].title}</h2><p>${FILMS[0].tag}</p><div class="btnrow"><a class="btn primary" href="#film">&#9654; WATCH TWIN DRAGONS</a><a class="btn" href="#film-sun">THE SUN THAT REFUSED TO SET</a></div></div>
+  <video class="tv" autoplay muted loop playsinline preload="auto" poster="${B}film/intro_poster.webp"><source src="${B}film/intro_teaser.mp4" type="video/mp4"></video>
+  <div class="tcap"><small><span class="new">NEW VIDEO OUT NOW</span>THE ANIME INTRO</small><h2>${FILMS[0].title}</h2><p>${FILMS[0].tag}</p><div class="btnrow"><a class="btn primary" href="#film-intro">&#9654; WATCH THE ANIME INTRO</a><a class="btn" href="#film">TWIN DRAGONS</a><a class="btn" href="#film-sun">THE SUN THAT REFUSED TO SET</a></div></div>
 </section>
 <section class="pitch">
   <h1><b>ZENITH</b><i>//</i><em>UMBRA</em></h1>
