@@ -171,8 +171,8 @@ export const LITE_MAPS: MapDef[] = [
     // (desktop edition: by the spawn, and behind the Hero Range's firing line - herorange.ts LANE)
     ultPacks: [{ x: -27, z: -7 }, { x: -27, z: 7 }, { x: -19, z: -24.5 }],
     spawns: { zenith: [-32, 0], umbra: [32, 0] }, point: [0, 0, 0],
-    sun: { color: '#ffffff', intensity: 2.8, dir: [-0.4, 1, 0.3] }, ambient: ['#dff1ff', '#b8c4d0', 1.2],
-    fog: ['#d8ecff', 70, 200], tint: '#4fc3ff', particles: 'none', killY: -20,
+    sun: { color: '#fff4e4', intensity: 1.75, dir: [-0.4, 1, 0.3] }, ambient: ['#b9d3ea', '#8494a4', 0.7],
+    fog: ['#a8c4da', 80, 230], tint: '#4fc3ff', particles: 'none', killY: -20, bloom: [0.97, 0.3],
   },
 ];
 
