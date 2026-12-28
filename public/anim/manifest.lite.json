@@ -1,0 +1,34 @@
+{
+  "packs": [
+    "lite_ual1.glb",
+    "lite_ual2.glb",
+    "lite_tripo.glb"
+  ],
+  "credits": {
+    "quaternius": "Universal Animation Library 1 & 2 by Quaternius (CC0) - quaternius.com",
+    "tripo": "Movement generated with Tripo Studio text-to-motion (tripo3d.ai; outputs of the project's paid account, like the Tripo hero models)"
+  },
+  "gaits": {
+    "run": [
+      "Jog_Fwd_Loop",
+      "TR_Run_Left"
+    ]
+  },
+  "sprint": "Sprint_Loop",
+  "slots": {
+    "idle": [
+      "TR_Idle"
+    ],
+    "jump_loop": [
+      "Jump_Loop"
+    ],
+    "melee": [
+      "Sword_Regular_A",
+      "Sword_Regular_B",
+      "Sword_Regular_C"
+    ],
+    "roll": [
+      "Roll"
+    ]
+  }
+}

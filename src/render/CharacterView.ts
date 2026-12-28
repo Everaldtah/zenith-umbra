@@ -28,6 +28,7 @@ const TIDE_BLUE = '#3fa9ff';
 const SMEAR_FROM = 12;
 import { skinsFor, type Skin } from '../data/skins';
 import { FULL } from '../edition';
+import { dodgeOf } from './CombatMotion';
 import { EFFIGY_HIT } from '../game/effigy';
 
 const rimChunk = `
@@ -797,6 +798,7 @@ export class CharacterView {
       skate: a.def.id === 'hibiki', grind: a.has('grinding', time) ? (a.sv.grindSide ?? 1) : 0,
       dual: a.def.dualGuns ? { fireL: time - a.anim.fireL, fireR: time - a.anim.fireR } : undefined,
       reloadLeft: Math.max(0, (a.reloadUntil ?? 0) - time), reloadDur: 'reload' in p ? p.reload : undefined,
+      dash: dodgeOf(a), baseSpeed: a.def.speed,
       attackTime: an.attackKind === 'primary' ? 1 / Math.max(0.1, p.rate) : 'rate' in a.def.secondary ? 1 / Math.max(0.1, a.def.secondary.rate) : 0.6,
     };
   }
@@ -1021,7 +1023,7 @@ export class CharacterView {
     let mesh: THREE.Object3D | null = null;
     this.model.traverse(o => { if (!mesh && (o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o; });
     if (!mesh) { u.set(0, 0, 0); return; }
-    const amt = Math.min(0.28, (sp - SMEAR_FROM) / 14 * 0.28);          // metres of drag at the trailing edge (subtle: a hint, not a tear)
+    const amt = Math.min(0.11, (sp - SMEAR_FROM) / 14 * 0.11);          // metres of drag at the trailing edge (0.28 tore faces and pauldrons into bars; the dodge pose carries the speed now)
     _sv.set(-a.vel.x, -a.vel.y, -a.vel.z).multiplyScalar(amt / sp);
     // world -> mesh local (rotation and scale only)
     (mesh as THREE.Object3D).updateWorldMatrix(true, false);

@@ -6,7 +6,8 @@
 // The Animator keeps its procedural layer on top (aim pitch, recoil, flinch, hammer, IK feet, springs) and falls back
 // to it wherever the library has no clip.
 import * as THREE from 'three';
-import type { ClipLibrary, Slot } from './ClipLibrary';
+import { contactTime, type ClipLibrary, type Slot } from './ClipLibrary';
+import { MAX_RATE, SPRINT_RATE, strideWarp, sprintShare, swingHit, swingTime } from './CombatMotion';
 import { Pose, samplePose, accumulate, type PoseClip } from './Retarget';
 import { RT, RT_INDEX, type RtBone } from './Rig';
 
@@ -26,7 +27,7 @@ const FULL: Set<Slot> = new Set(['roll', 'dash', 'slide', 'vault', 'flip', 'jump
 // seconds each one-shot should take in game (its clip is time-scaled into this, within limits)
 const TARGET: Partial<Record<Slot, number>> = { punch: 0.42, hit: 0.4, jump_start: 0.3, land: 0.35, roll: 0.55, dash: 0.35, slide: 0.45, flip: 0.7, vault: 0.6, cast: 0.6, throw: 0.55, shoot: 0.35, block: 1.2 };
 
-export interface ClipInput { speed: number; angle: number; moveBlend: number; airBlend: number; eligible: boolean; }
+export interface ClipInput { speed: number; angle: number; moveBlend: number; airBlend: number; eligible: boolean; /** body speed / the hero's own run speed (a sprint: up to 1.5) */ boost?: number; }
 export interface LayerOut {
   pose: Pose;
   legs: number;        // hips / legs / feet
@@ -36,9 +37,13 @@ export interface LayerOut {
   loco: number;        // share of the base pose that is locomotion (feet lock on contacts)
   action: string;      // slot of the running one-shot, '' if none
   clipName: string;
+  stride: number;      // foot travel scale along the move (stride warping)
+  yaw: number;         // the legs turned toward the travel (orientation warping), radians
+  sprint: number;      // share of the sprint loop
+  turn: number;        // a directional one-shot (roll, dash): the whole pose turned this far, radians x its weight
 }
 
-interface Action { clip: PoseClip; slot: Slot; t: number; rate: number; full: boolean; w: number; hold: boolean; }
+interface Action { clip: PoseClip; slot: Slot; t: number; rate: number; full: boolean; w: number; hold: boolean; turn: number; /** a re-timed swing: contact (clip s), hit, total (real s) */ swing?: { contact: number; hit: number; total: number }; rt: number; }
 
 /** inertialized transitions: the half-life (s) the pose jump of a cut decays with (critically damped, from rest) */
 export const INERT_HALFLIFE = 0.1;
@@ -56,7 +61,7 @@ export class ClipLayer {
   private lastMelee = -9;
   private prev = { attack: 9, cast: 9, hit: 9, jump: 9, land: 9, reload: 0 };
   private death: PoseClip | null = null;
-  private out: LayerOut = { pose: this.base, legs: 0, torso: 0, armsLoco: 0, armsAction: 0, loco: 0, action: '', clipName: '' };
+  private out: LayerOut = { pose: this.base, legs: 0, torso: 0, armsLoco: 0, armsAction: 0, loco: 0, action: '', clipName: '', stride: 1, yaw: 0, sprint: 0, turn: 0 };
   // inertialization: the pose handed out last frame, and the jump a cut opened (decayed to nothing over ~0.3 s)
   private last = new Pose(); private lastOk = false; private cut = false;
   private off = { q: RT.map(() => new THREE.Quaternion()), p: RT.map(() => new THREE.Vector3()), d: RT.map(() => new THREE.Vector3()), on: new Uint8Array(RT.length), t: 9 };
@@ -65,25 +70,29 @@ export class ClipLayer {
 
   private pick(slot: Slot, i = this.seed): PoseClip | null { const l = this.lib.get(slot, this.hero); return l.length ? l[((i % l.length) + l.length) % l.length] : null; }
 
-  private start(slot: Slot, clip: PoseClip | null, target?: number, hold = false) {
+  private start(slot: Slot, clip: PoseClip | null, target?: number, hold = false, turn = 0) {
     if (!clip) return;
     // a one-shot cutting into another that still shows: the pose would jump - inertialize it
     if (this.action && this.action.w > 0.05) this.cut = true;
     const want = target ?? TARGET[slot] ?? clip.duration;
     const rate = Math.min(2.2, Math.max(0.6, clip.duration / Math.max(0.05, want)));
-    this.action = { clip, slot, t: 0, rate, full: FULL.has(slot), w: 0, hold };
+    this.action = { clip, slot, t: 0, rate, full: FULL.has(slot), w: 0, hold, turn, rt: 0 };
+    if (slot === 'melee') this.action.swing = { contact: contactTime(clip), hit: swingHit(want), total: want };
   }
+
+  /** drop the running one-shot (the cut is inertialized) */
+  private cancel() { if (this.action && this.action.w > 0.05) this.cut = true; this.action = null; }
 
   update(s: {
     dt: number; time: number; attackAge: number; attackKind: string; castAge: number; castId: string; hitAge: number; jumpAge: number; landAge: number;
     melee?: boolean; hammer?: boolean; stunned: boolean; dead?: boolean; deathAge?: number; attackTime?: number; grounded: boolean;
-    reloadLeft?: number; reloadDur?: number;
+    reloadLeft?: number; reloadDur?: number; dash?: { x: number; z: number; kind: string };
   }, k: ClipInput): LayerOut | null {
     // real elapsed time (not the Animator's 50 ms clamp): the gait phase must keep up with the distance the body really
     // covered, or locked feet fall behind the clip on slow frames
     const dt = Math.min(0.25, Math.max(0, s.dt));
     const o = this.out;
-    o.action = ''; o.armsAction = 0; o.clipName = '';
+    o.action = ''; o.armsAction = 0; o.clipName = ''; o.stride = 1; o.sprint = 0; o.turn = 0;
     // ---- death: full body, held on the last frame
     if (s.dead) {
       if (!this.death) { this.death = this.pick('death'); this.cut = true; }
@@ -96,7 +105,7 @@ export class ClipLayer {
     // ---- one-shot triggers (ages drop to ~0 when a new event happens)
     const P = this.prev;
     if (s.attackAge < P.attack - 1e-6) {
-      if (s.attackKind === 'punch') this.start('punch', this.pick('punch', 0) ?? this.pick('melee', 0));
+      if (s.attackKind === 'punch') { if (this.action && !this.action.full) this.cancel(); }   // the quick melee is the Animator's (CombatMotion)
       else if (s.melee && !s.hammer && this.lib.has('melee', this.hero)) {
         // melee combos: each swing plays the next hit of the combo, reset after a pause
         this.combo = s.time - this.lastMelee < 1.1 ? this.combo + 1 : 0;
@@ -107,7 +116,11 @@ export class ClipLayer {
     }
     if (s.castAge < P.cast - 1e-6 && s.castId) {
       const own = this.lib.casts.get(s.castId);
-      if (own) this.start('cast', own.clip, own.target);
+      if (s.dash) {
+        // a dodge is the Animator's (thrown along its own direction, CombatMotion); a roll tumbles along its travel
+        if (s.dash.kind === 'roll' && this.lib.has('roll', this.hero)) this.start('roll', this.pick('roll', 0), undefined, false, Math.atan2(s.dash.x, s.dash.z));
+        else if (this.action) this.cancel();
+      } else if (own) this.start('cast', own.clip, own.target);
       else {
         const slots = CAST_SLOT[s.castId] ?? ['cast'];
         const slot = slots.find(x => this.lib.has(x, this.hero));
@@ -134,16 +147,30 @@ export class ClipLayer {
     const ground = (wLoco + wIdle) * (1 - air);
     if (wLoco > 0 && air < 1) {
       // distance-driven phase: one cycle = the blended stride
-      let D = 0, W = 0;
-      for (const e of locoList) { D += e.w * e.clip.speed * e.clip.duration; W += e.w; }
-      D /= Math.max(1e-6, W);
-      if (D > 1e-4) this.phase = (this.phase + k.speed * dt / D) % 1;
+      // stride and cadence share the difference (strideWarp), the forward loop turns to the sprint's as the body outruns it
+      const boost = k.boost ?? 1, sp = this.lib.sprint;
+      const list: { clip: PoseClip; w: number; yaw: number }[] = [];
       for (const e of locoList) {
+        const fw = sp && Math.abs(Math.atan2(e.clip.travel[0], e.clip.travel[1])) < 0.35 ? sprintShare(boost) : 0;
+        if (fw < 1) list.push({ clip: e.clip, w: e.w * (1 - fw), yaw: e.yaw });
+        if (fw > 0) { list.push({ clip: sp!, w: e.w * fw, yaw: e.yaw }); o.sprint += e.w * fw; }
+      }
+      let D = 0, W = 0, T = 0, Y = 0;
+      for (const e of list) { D += e.w * e.clip.speed * e.clip.duration; T += e.w * e.clip.duration; Y += e.w * e.yaw; W += e.w; }
+      D /= Math.max(1e-6, W); T /= Math.max(1e-6, W); Y /= Math.max(1e-6, W);
+      if (D > 1e-4) {
+        const sw = strideWarp(k.speed * T / D, MAX_RATE * Math.max(1, Math.min(SPRINT_RATE, boost)));
+        this.phase = (this.phase + sw.rate / T * dt) % 1;
+        o.stride = 1 + (sw.stride - 1) * k.moveBlend;
+      }
+      o.yaw += (Y - o.yaw) * (1 - Math.exp(-dt * 14));
+      for (const e of list) {
         const c = e.clip;
         samplePose(c, ((this.phase + c.phase0) % 1) * c.duration, this.tmp);
         accumulate(base, this.tmp, e.w * wLoco * (1 - air));
       }
     }
+    else o.yaw *= Math.exp(-dt * 10);
     if (wIdle > 0 && air < 1 && idleClip) accumulate(base, samplePose(idleClip, this.idleT, this.tmp), wIdle * (1 - air));
     const jl = air > 0.01 ? this.pick('jump_loop', 0) : null;
     if (jl) accumulate(base, samplePose(jl, this.idleT, this.tmp), air);
@@ -156,13 +183,14 @@ export class ClipLayer {
     // ---- one-shot on top
     const a = this.action;
     if (a) {
-      a.t += dt * a.rate;
-      const real = a.clip.duration / a.rate, tr = a.t / a.rate;
-      if (a.t >= a.clip.duration && !a.hold) { if (a.w > 0.3) this.cut = true; this.action = null; }
+      a.rt += dt;
+      if (a.swing) a.t = swingTime(a.rt, a.swing.contact, a.swing.hit, a.swing.total, a.clip.duration); else a.t += dt * a.rate;
+      const real = a.swing ? a.swing.total : a.clip.duration / a.rate, tr = a.swing ? a.rt : a.t / a.rate;
+      if (tr >= real && !a.hold) { if (a.w > 0.3) this.cut = true; this.action = null; }
       else {
         // fast in (the pose answers the button within a few frames), eased out: trimmed gestures end on their key pose and
         // blend back to the base over ~0.2 s instead of the clip's own walk back to idle
-        a.w = Math.min(1, tr / 0.06, a.clip.loop || a.hold ? 1 : Math.max(0, (real - tr) / 0.2));
+        a.w = Math.min(1, tr / (a.swing || a.slot === 'dash' || a.slot === 'roll' ? 0.035 : 0.06), a.clip.loop || a.hold ? 1 : Math.max(0, (real - tr) / 0.2));
         samplePose(a.clip, a.t, this.act);
         // full-body moves own the legs; melee owns them only while standing (you can swing on the run)
         const legW = a.full ? a.w : STANCE.has(a.slot) ? a.w * (1 - k.moveBlend * 0.85) : 0;
@@ -177,6 +205,7 @@ export class ClipLayer {
           base.contact[0] = base.contact[0] * (1 - legW) + this.act.contact[0] * legW; base.contact[1] = base.contact[1] * (1 - legW) + this.act.contact[1] * legW;
           o.legs = o.legs + (1 - o.legs) * legW; o.loco *= 1 - legW;
         }
+        o.turn = a.turn * a.w;
         const up = a.w * (a.slot === 'hit' ? 0.65 : 1);
         o.torso = o.torso + (1 - o.torso) * up;
         o.armsAction = up;

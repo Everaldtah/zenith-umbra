@@ -1,5 +1,5 @@
-// node tests/e2e/lite_check.mjs [port | https://site] [query] - the web edition: original arenas + legacy rules, procedural animation only
-// (no clip-library / first-person GLB downloads), no desktop-only heroes or maps, no page errors
+// node tests/e2e/lite_check.mjs [port | https://site] [query] - the web edition: original arenas + legacy rules, its own small clip pack
+// (lite_*.glb only: no desktop clip-library / first-person GLB downloads), no desktop-only heroes or maps, no page errors
 import puppeteer from 'puppeteer-core';
 const port = process.argv[2] ?? '5199';
 // dev server: ?edition=lite. Production preview (npm run build && npx vite preview --port 4173): try ?platform=desktop -

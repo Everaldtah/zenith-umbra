@@ -14,7 +14,7 @@ import { CB_WIND, CB_ARC, CB_SWING, CB_THROW, CB_REACH, CB_THROW_REACH, swingExt
 import { HELD } from './HeldProps';
 import { ClipLayer, poseDir, type LayerOut } from './ClipLayer';
 import type { ClipLibrary } from './ClipLibrary';
-import { FULL } from '../edition';
+import { DODGE, JAB, STRIKES, bankAngle, braceAt, clamp01, footRoll, jabChest, jabFist, jabHips, jabWeight, strikeHand, strikeTwist, swingDrive, swingHit, swingLift } from './CombatMotion';
 export { BONES };
 /**
  * Hair and cloth: bone chains solved as XPBD particles in WORLD space (the method of VRM SpringBone / Kawaii Physics /
@@ -120,6 +120,8 @@ export interface AnimState {
   knockdown?: number;       // knocked flat on the ground: seconds left (the last ~0.3 s is the get-up); 0 = standing
   skate?: boolean;          // Hibiki: mag-skates - a gliding skate stride instead of a run
   grind?: number;           // Hibiki's Mag-Grind: which side the wall is on (-1 / 1), 0 = not grinding
+  dash?: { x: number; z: number; kind: string };   // a dodge / dash under way: its direction in model space (unit), CombatMotion.DODGE_KINDS
+  baseSpeed?: number;       // the hero's own run speed (m/s): above it (a sprint, a speed boost) the sprint loop comes in
 }
 
 interface Rest { q: THREE.Quaternion; p: THREE.Vector3; dir: THREE.Vector3; }
@@ -169,8 +171,8 @@ const PERSONA_DEFAULT: Persona = { weight: 0.4, bounce: 0.4, lean: 0.5, stance: 
 // hard-surface mechs: chunky loose aim, no stretch to speak of
 const PERSONA_MECH: Persona = { weight: 1, bounce: 0.3, lean: 0.3, stance: 0.5, width: 1.3, chest: 0, hip: 0, sway: 0.2, aimK: 70, aimD: 10, lag: 1.4, squash: 0.15 };
 export function personaOf(hero: string, mech = false): Persona { return PERSONA[hero] ?? (mech ? PERSONA_MECH : PERSONA_DEFAULT); }
-/** the performance layer ships with the desktop edition; off, every hero moves exactly as the original animator did */
-let PERF = FULL;
+/** the performance layer (both editions); off, every hero carries themselves as the original animator did */
+let PERF = true;
 export function setPerformanceLayer(on: boolean) { PERF = on; }
 // the original animator's constants expressed as a persona (no lag, no squash, no contrapposto)
 const PERSONA_LEGACY: Persona = { weight: 0, bounce: 0.5, lean: 0.714, stance: 0.5, width: 1, chest: 0, hip: 0, sway: 0.5, aimK: 150, aimD: 15, lag: 0, squash: 0 };
@@ -959,6 +961,12 @@ export class Animator {
     }
   }
 
+  // ---- combat motion (CombatMotion.ts): the dodge under way and its brace, the strike of the quick melee, banking
+  private dg = { x: 0, z: 1, t: 9, end: 9, on: false };
+  private dgE = { x: 0, v: 0 }; private bankS = { x: 0, v: 0 }; private accS = { x: 0, v: 0 }; private accR = { x: 0, v: 0 };
+  private strikeN = -1; private lastJab = 9; private groundFix = 0;
+  private footPitch = [0, 0]; private clear = [0, 0];
+
   update(s: AnimState) {
     if (!this.ok) return;
     const R = this.rest as Record<BoneName, Rest>;
@@ -975,7 +983,14 @@ export class Animator {
     const k = this.height / Math.max(0.5, s.scale);
     void k;
     const speed = Math.hypot(lvx, lvz);
-    const moving = s.grounded && speed > 0.4 && !s.rooted ? 1 : 0;
+    // a dodge owns the body while it lasts: no running gait at 35 m/s
+    const dodging = PERF && !!s.dash && !s.dead && !heavy, dg = this.dg;
+    if (dodging && !dg.on) { dg.t = 0; this.sq.v += 1.1 * PS.squash; }
+    if (dodging) { dg.x = s.dash!.x; dg.z = s.dash!.z; dg.t += dt; dg.end = 0; }
+    else { if (dg.on) this.sq.v -= (0.9 + 0.8 * PS.weight) * PS.squash; dg.end += dt; }
+    dg.on = dodging;
+    const dgE = clampA(spring(this.dgE, dodging ? 1 : 0, dodging ? 620 : 210, dodging ? 40 : 19, dt), 1.15);
+    const moving = s.grounded && speed > 0.4 && !s.rooted && !dodging ? 1 : 0;
     this.moveBlend += (moving - this.moveBlend) * Math.min(1, dt * 10);
     this.airBlend += ((s.grounded ? 0 : 1) - this.airBlend) * Math.min(1, dt * 8);
     this.flyBlend += ((s.flying ? 1 : 0) - this.flyBlend) * Math.min(1, dt * 5);
@@ -984,19 +999,35 @@ export class Animator {
     const skating = PERF && !!s.skate && (moving > 0 || !!s.grind);
     const eligible = !heavy && s.frame !== 'drone' && !s.flying && !s.hammer && !s.move && !angelAir && !skating;
     this.clipW += ((eligible || s.dead ? 1 : 0) - this.clipW) * Math.min(1, dt * 8);
-    const L = this.layer ? this.layer.update(s, { speed: speed / this.legLen, angle: Math.atan2(lvx, lvz), moveBlend: this.moveBlend, airBlend: this.airBlend, eligible: this.clipW > 0.01 || !!s.dead }) : null;
+    const L = this.layer ? this.layer.update(s, { speed: speed / this.legLen, angle: Math.atan2(lvx, lvz), moveBlend: this.moveBlend, airBlend: this.airBlend, eligible: this.clipW > 0.01 || !!s.dead,
+      boost: speed * s.scale / Math.max(0.5, s.baseSpeed ?? 1e9) }) : null;
     this.clip = L;
     const cw = L ? (s.dead ? 1 : this.clipW) : 0;
     const wLegs = L ? L.legs * cw : 0, wTorso = L ? L.torso * cw : 0;
-    const cq = (b: RtBone) => (L && L.pose.w[RT_INDEX[b]] ? L.pose.q[RT_INDEX[b]] : null);
+    // orientation warping: the legs turned toward the travel, the hips with them, the spine unwinding it to the aim; a
+    // directional one-shot (a roll to the side) turns the whole pose
+    const turn = L ? L.turn : 0, legYaw = (L ? L.yaw * L.loco : 0) + turn;
+    const YAW: Partial<Record<RtBone, number>> = { hips: legYaw, foot_L: legYaw, foot_R: legYaw, spine: turn + (legYaw - turn) * 0.45, chest: turn + (legYaw - turn) * 0.1 };
+    const cq = (b: RtBone) => {
+      if (!L || !L.pose.w[RT_INDEX[b]]) return null;
+      const q = L.pose.q[RT_INDEX[b]], y = YAW[b] ?? turn;
+      return Math.abs(y) > 1e-4 ? rot(Y, y).multiply(q) : q;
+    };
+    const oneShot = L && L.action && L.action !== 'hit' ? L.legs * (1 - L.loco) : 0;
     this.cLegs = wLegs;
     this.atk = Math.max(0, 1 - s.attackAge / (s.attackKind === 'secondary' || s.attackKind === 'lance' ? 0.45 : 0.3));
     const punching = s.attackKind === 'punch', swinging = !!s.hammer && s.attackKind === 'primary';
     if (punching || swinging) this.atk = 0;
     // quick melee jab (left hand): short pull-back, snap out, slower recovery
-    const pq = punching ? s.attackAge / 0.42 : 9;
-    this.punchExt = pq < 0.14 ? -0.35 * pq / 0.14 : pq < 0.26 ? -0.35 + 1.35 * (pq - 0.14) / 0.12 : Math.max(0, 1 - (pq - 0.26) / 0.74);
-    this.punchW = pq >= 1 ? 0 : pq < 0.85 ? 1 : (1 - pq) / 0.15;
+    // (CombatMotion: hips, chest, fist in turn, contact on the 4th frame; straight, hook, backfist in a run of them)
+    const jt = punching ? s.attackAge : 9;
+    if (punching && jt < this.lastJab - 1e-6) { this.strikeN = this.lastJab < 1.6 ? this.strikeN + 1 : 0; }
+    else if (punching && this.strikeN < 0) this.strikeN = 0;
+    if (PERF && punching && jt >= JAB.HIT && this.lastJab < JAB.HIT) this.sq.v -= 0.7 * PS.squash;
+    this.lastJab = punching ? jt : Math.min(9, this.lastJab + dt);
+    const strike = STRIKES[Math.max(0, this.strikeN) % STRIKES.length];
+    this.punchExt = jabFist(jt); this.punchW = jabWeight(jt);
+    const jH = punching ? jabHips(jt) : 0, jC = punching ? jabChest(jt) : 0, jTw = strikeTwist(strike);
     const cp = s.move === 'shatter' ? s.castAge / 0.75 : s.move === 'reaping' ? reapPhase(s.castAge) : 9;
     // the cleave's impact frame: a squash into the strike and a flag the view turns into a camera kick
     const reapHit = s.move === 'reaping' && s.castAge >= REAP_HIT * REAP_SECS && this.lastCastAge < REAP_HIT * REAP_SECS;
@@ -1005,7 +1036,7 @@ export class Animator {
     const hs = s.hammer ? hammerPose(swinging ? s.attackAge / (s.swingSecs ?? SWING_TIME) : 9, s.swingSide ?? 1, s.barrier, this.cast > 0.05 && s.move !== 'shatter', s.move ?? '', cp) : null;
     const charging = s.move === 'dawncharge';
     const hTw = hs ? Math.max(-1.1, Math.min(1.1, hs.th * 0.6)) * hs.w : 0;
-    const pTw = -0.45 * Math.max(0, this.punchExt) * this.punchW;
+    const pTw = 0.52 * jTw * jC, pHip = 0.3 * jTw * jH;
     this.cast = Math.max(0, 1 - s.castAge / 0.55);
     this.landDip = Math.max(0, 1 - s.landAge / 0.3) * (heavy ? 0.14 : 0.1);
     // ---------------- squash & stretch (Gibson: Tracer's jump - stretch the torso on takeoff, hang a little at the top,
@@ -1058,6 +1089,11 @@ export class Animator {
       this.hipYaw = Math.max(-1.2, Math.min(1.2, this.hipYaw)) * (this.moveBlend < 0.1 ? 0.97 : 1);
       this.turnRoll += (Math.max(-0.22, Math.min(0.22, -yawRate * 0.04 * this.moveBlend)) - this.turnRoll) * Math.min(1, dt * 8);
     }
+    // banking into a turn, leaning into a start and back out of a stop: springs, so each settles past centre
+    const world = speed * s.scale;
+    const bank = PERF && !dodging && !heavy ? spring(this.bankS, bankAngle(world, this.yawRate) * this.moveBlend + clampA(lvx * s.scale / 8, 1) * 0.07 * this.moveBlend, 90, 13, dt) : 0;
+    const push = PERF && !dodging && !heavy && s.grounded ? 1 : 0;
+    const accP = spring(this.accS, push * clampA(this.acc.z / 45, 1) * 0.17, 120, 13, dt), accR = spring(this.accR, push * clampA(this.acc.x / 45, 1) * 0.14, 120, 13, dt);
     // ---------------- gait. Feet are LOCKED IN WORLD SPACE while planted (no sliding when the body turns or
     // changes speed); each swing lands on the spot the stride predicts. Phase advances with distance travelled.
     // faster = higher cadence + shorter stance, not longer reach: a planted foot must stay inside the leg's range
@@ -1069,6 +1105,7 @@ export class Animator {
     // skating strokes don't speed up past a strong rhythm (Hibiki's Groove reaches 20x: at that speed he tucks and
     // glides - long strokes, not a blur of legs)
     this.phase += Math.min(speed / cycleLen, s.skate ? 2.4 : Infinity) * dt * (moving ? 1 : 0);
+    if (L && this.layer && wLegs > 0.5 && L.loco > 0.5) this.phase = this.layer.phase;      // one clock: arms, bob and sway ride the clip's own steps
     const tuckT = PERF && s.skate && s.grounded ? Math.max(0, Math.min(1, (speed - 9) / 14)) : 0;
     this.tuck += (tuckT - this.tuck) * Math.min(1, dt * 4);
     const md = speed > 0.01 ? _v2.set(lvx / speed, 0, lvz / speed).clone() : new THREE.Vector3(0, 0, 1);
@@ -1088,7 +1125,8 @@ export class Animator {
       const restFoot = new THREE.Vector3((i === 0 ? R.foot_L : R.foot_R).p.x + side * this.hipW * 0.05, this.footY, (i === 0 ? R.foot_L : R.foot_R).p.z).applyAxisAngle(Y, this.hipYaw);
       const ph = ((this.phase + i * 0.5) % 1 + 1) % 1;
       let tgt: THREE.Vector3;
-      if (!s.grounded || this.airBlend > 0.5) {
+      this.footPitch[i] = 0;
+      if (!s.grounded || this.airBlend > 0.5 || dodging) {
         this.pplant[i] = null;
         tgt = restFoot.clone();
       } else if (moving && PERF && s.skate) {
@@ -1119,6 +1157,9 @@ export class Animator {
             if (this.cLegs < 0.5) this.footfall(i, heavy, PS);
           }
           tgt = toModel(this.pplant[i]!);
+          // the heel comes up over the planted toes at the end of the stance
+          this.footPitch[i] = footRoll(ph, duty, run) * (heavy ? 0.45 : 1);
+          tgt.y += Math.max(0, this.footPitch[i]) * 0.13 * this.legLen;
         } else {
           // swing: from lift-off toward the predicted landing spot, with a lift arc
           const u = (ph - duty) / (1 - duty);
@@ -1127,7 +1168,8 @@ export class Animator {
           const land = restFoot.clone().addScaledVector(md, travel / 2);
           const k = u * u * (3 - 2 * u);
           tgt = from.clone().lerp(land, k);
-          tgt.y = this.footY + Math.sin(u * Math.PI) * lift;
+          this.footPitch[i] = footRoll(ph, duty, run) * (heavy ? 0.45 : 1);
+          tgt.y = this.footY + swingLift(u, run) * lift * (heavy ? 1 : 1 + 0.7 * run) + Math.max(0, this.footPitch[i]) * 0.13 * this.legLen * (1 - u);
           // swingFrom is in model space of lift-off; body has moved since, so correct by the distance covered
           this.swingFrom[i] = from.addScaledVector(md, -(speed * dt));
         }
@@ -1196,11 +1238,28 @@ export class Animator {
         const P = L.pose.p, dh = L.pose.d[RT_INDEX.hips];
         const ct = P[RT_INDEX[fb]].clone().sub(P[RT_INDEX[tb]]).add(dh).multiplyScalar(this.legLen).add(R[tb].p);
         ct.y += this.footY - (R[tb].p.y - this.legLen);    // a straight standing leg in the clip = this rig's rest ankle height
+        if (Math.abs(legYaw) > 1e-4) ct.applyAxisAngle(Y, legYaw);
+        // stride warping: the foot's travel about its hip joint scaled along the move
+        if (Math.abs(L.stride - 1) > 1e-3 && L.loco > 0.01) {
+          const hj = _v3.copy(R[tb].p).applyAxisAngle(Y, legYaw);
+          ct.addScaledVector(md, ((ct.x - hj.x) * md.x + (ct.z - hj.z) * md.z) * (L.stride - 1) * L.loco);
+        }
+        // a loop whose planted feet hover (or sink) on this rig is brought to the floor
+        if (L.pose.contact[i] > 0.5 && L.loco > 0.5 && s.grounded) this.groundFix += (clampA(ct.y - this.footY, 0.22 * this.legLen) - this.groundFix) * (1 - Math.exp(-dt * 7));
+        else if (L.loco < 0.5) this.groundFix *= Math.exp(-dt * 7);
+        ct.y -= this.groundFix * L.loco;
         let tgt = ct;
-        if (L.pose.contact[i] > 0.5 && L.loco > 0.5 && moving && s.grounded) {
+        const held = L.loco > 0.5 && moving && s.grounded;
+        // the samples between two contact frames can miss one: a foot that is down and still on its spot stays locked
+        const down = L.pose.contact[i] > 0.5 || (held && !!this.cplant[i] && ct.y - this.footY < 0.03 * this.legLen);
+        // a foot still swinging clears the floor (a sprint's reaching foot skims it for a few frames before it lands)
+        const low = held && !down && !heavy ? Math.max(0, this.footY + 0.1 * this.legLen - ct.y) : 0;
+        this.clear[i] += (low - this.clear[i]) * (1 - Math.exp(-dt * (low > this.clear[i] ? 90 : 60)));
+        ct.y += this.clear[i];
+        if (down && L.loco > 0.5 && moving && s.grounded) {
           if (!this.cplant[i]) { this.cplant[i] = toWorld(ct); if (wLegs > 0.5) this.footfall(i, heavy, PS); }
           const lk = toModel(this.cplant[i]!); lk.y = ct.y;
-          if (lk.distanceTo(ct) > this.legLen * 0.25) { this.cplant[i] = null; this.cerr[i].copy(lk).sub(ct); }
+          if (lk.distanceTo(ct) > this.legLen * 0.4) { this.cplant[i] = null; this.cerr[i].copy(lk).sub(ct); }
           else { tgt = lk; this.cerr[i].copy(lk).sub(ct); }
         } else {
           // released: ease out the lock error instead of popping to the clip
@@ -1211,6 +1270,23 @@ export class Animator {
         this.foot[i].lerp(tgt, wLegs);
       }
     } else { this.cplant[0] = this.cplant[1] = null; }
+    // the runner's line (Overwatch, seen from behind: the feet land near the centre line, the knees drive straight ahead)
+    const lineW = heavy || flyer ? 0 : this.moveBlend * (1 - this.airBlend) * Math.min(1, run * 1.5) * (1 - this.skW) * (1 - this.down) * Math.abs(md.z);
+    if (lineW > 0.01) for (let i = 0; i < 2; i++) this.foot[i].x -= (i === 0 ? 1 : -1) * this.hipW * 0.55 * lineW;
+    // the dodge: thrown along it off the trailing leg, the leading one reaching; then the brace, dug in ahead of the hips
+    const brace = PERF && !heavy ? braceAt(dg.end) * (1 - 0.75 * this.moveBlend) : 0, dgL = Math.max(0, dgE) * (1 - 0.8 * oneShot);
+    if (dgL > 0.01 || brace > 0.01) {
+      const lead = Math.abs(dg.x) > 0.5 ? (dg.x > 0 ? 0 : 1) : dg.z >= 0 ? 1 : 0;
+      for (let i = 0; i < 2; i++) {
+        const rf = i === 0 ? R.foot_L : R.foot_R, on = i === lead, reach = this.legLen;
+        if (dodging || dg.end < 0.1) this.foot[i].lerp(_v3.set(rf.p.x * 0.8 + dg.x * reach * (on ? DODGE.REACH : -DODGE.TRAIL), this.footY + reach * (on ? 0.13 : 0.05), rf.p.z + dg.z * reach * (on ? DODGE.REACH : -DODGE.TRAIL)), Math.min(1, dgL));
+        if (brace > 0.01) { const bw = brace * (1 - 0.6 * oneShot); this.foot[i].x += dg.x * reach * (on ? 0.3 : -0.16) * bw; this.foot[i].z += dg.z * reach * (on ? 0.3 : -0.16) * bw; }
+        if (!on && dodging) this.footPitch[i] = 0.7;
+      }
+    }
+    // the strike steps in: the lead foot goes with the hips
+    const stepIn = PERF ? (punching ? Math.max(0, jH) : s.melee && s.attackKind === 'primary' ? swingDrive(s.attackAge, swingHit(s.attackTime ?? 0.6)) : 0) * idleW * (heavy ? 0.5 : 1) : 0;
+    if (stepIn > 0.01) { this.foot[0].z += 0.24 * this.legLen * stepIn; this.foot[1].z -= 0.08 * this.legLen * stepIn; }
     // persona stance width at rest (a sumo's planted base, a medic's feet together) - on top of clip or procedural feet
     if (idleW > 0.01 && Math.abs(PS.width - 1) > 0.01) for (let i = 0; i < 2; i++) this.foot[i].x += (i === 0 ? 1 : -1) * this.hipW * (PS.width - 1) * 0.9 * idleW;
     for (let i = 0; i < 2; i++) this.plant[i] = wLegs > 0.5 ? this.cplant[i] : this.pplant[i];
@@ -1231,10 +1307,17 @@ export class Animator {
     // hammer: weight rolls onto the front foot at impact; jab: a small step into the punch
     if (hs) { hipsOff.z += hs.imp * 0.09 * this.legLen; hipsOff.y -= hs.imp * 0.06 * this.legLen + (hs.w > 0 ? 0.02 * this.legLen : 0); hipsOff.x += Math.sin(hs.th) * 0.05 * this.legLen * hs.w; }
     if (charging) hipsOff.y -= 0.07 * this.legLen;
-    hipsOff.z += Math.max(0, this.punchExt) * this.punchW * 0.05 * this.legLen;
+    
     if (s.barrier) hipsOff.y -= 0.06 * this.legLen;
     if (s.angel && s.flying) hipsOff.y += Math.sin(s.time * 1.8) * 0.025 * this.legLen * (1 - Math.min(1, speed / (this.legLen * 6)));
-    if (L && wLegs > 0) hipsOff.lerp(L.pose.d[RT_INDEX.hips].clone().multiplyScalar(this.legLen), wLegs);
+    if (L && wLegs > 0) {
+      const ch = L.pose.d[RT_INDEX.hips].clone().multiplyScalar(this.legLen).applyAxisAngle(Y, legYaw);
+      // a longer stride sits a little lower: the leg has further to reach
+      ch.y -= (this.groundFix + Math.max(0, L.stride - 1) * 0.1 * this.legLen) * L.loco;
+      hipsOff.lerp(ch, wLegs);
+    }
+    hipsOff.z += (punching ? 0.13 * jH : 0.11 * stepIn) * this.legLen * (punching ? 0.35 + 0.65 * idleW : 1);
+    hipsOff.y -= (0.045 * stepIn + DODGE.DROP * Math.max(0, dgL) + 0.15 * brace) * this.legLen;
     // ---- overlays that ride on clips too: contrapposto (weight on one leg, swapping every few seconds), stance depth,
     // footfall punctuation
     const wsh = spring(this.shift, Math.tanh(Math.sin(s.time * 0.19 + 1.3) * 5) * PS.hip * idleW, 30, 9, dt);
@@ -1268,7 +1351,7 @@ export class Animator {
     const stepRoll = heavy ? Math.sin(this.phase * 2 * Math.PI) * 0.05 * this.moveBlend : 0;   // mechs rock side to side per stomp
     // ---------------- hips (face the movement direction)
     const tumP = -0.45 * this.tumble * this.hitZ, tumR = 0.4 * this.tumble * this.hitX;
-    const Dh = rot(Y, this.hipYaw + hipSway + hTw * 0.34).premultiply(rot(X, this.lean.y * 0.4 + tumP)).premultiply(rot(Z, -this.lean.x * 0.5 + idleShift * PS.sway * 2 + stepRoll + wsh * 0.07 + tumR));
+    const Dh = rot(Y, this.hipYaw + hipSway + hTw * 0.34).premultiply(rot(X, this.lean.y * 0.4 + tumP)).premultiply(rot(Z, -(this.lean.x - this.turnRoll * (PERF ? 1 : 0)) * 0.5 + idleShift * PS.sway * 2 + stepRoll + wsh * 0.07 + tumR));
     if (s.stunned) Dh.premultiply(rot(Z, Math.sin(s.time * 9) * 0.06));
     // clip torso: the clip's deltas with the gameplay additives on top (aim pitch, flinch, recoil)
     const withAim = (q: THREE.Quaternion | null, pitch: number) => q ? q.clone().premultiply(rot(X, pitch)) : null;
@@ -1280,6 +1363,9 @@ export class Animator {
     // getting up off the floor: through a crouch, not like a plank on a hinge
     if (this.down > 0.01 && kd <= 0.32) hipsOff.y -= Math.sin(this.down * Math.PI) * 0.13 * this.height;
     blendD(Dh, cq('hips'), wLegs);
+    // over clip and procedural alike: the strike's hips, the bank, the dodge's throw
+    const dgB = -0.35 * brace, thrP = dg.z * (dg.z >= 0 ? DODGE.LEAN : DODGE.LEAN_BACK) * (dgE * (1 - 0.7 * oneShot) + dgB), thrR = dg.x * DODGE.LEAN * (dgE * (1 - 0.7 * oneShot) + dgB);
+    if (PERF) Dh.premultiply(rot(Y, pHip)).premultiply(rot(X, accP * 0.35 + thrP * 0.2)).premultiply(rot(Z, -(bank + accR) * 0.45 - thrR * 0.2));
     this.applyDelta('hips', Dh);
     const hb = this.bones.hips!;
     hb.position.copy(this.hipsRestLocal).add(_v.copy(hipsOff).applyMatrix3(this.hipsParentInv));
@@ -1301,20 +1387,21 @@ export class Animator {
     const fP = -this.flinch * this.hitZ, fR = this.flinch * 0.45 * this.hitX;           // shoved away from the hit
     // hero-shooter carriage on the run: mocap sprints lean ~28 deg into the stride; an Overwatch hero stays upright with
     // the weapon forward (readability), so the clip's lean is pulled back up as the run speeds up
-    const upright = PERF ? -0.2 * this.moveBlend * run * (heavy ? 0.4 : 1) : 0;
+    const upright = PERF ? 0.1 * this.moveBlend * run * (heavy ? 0.4 : 1) * (1 - (L ? L.sprint : 0)) : 0;
+    const leanP = PERF ? accP + thrP * 0.5 + 0.1 * jC : 0, leanR = PERF ? -(bank + accR) * 0.8 - thrR * 0.5 : 0;
     // the clip's own torso keeps these additives (aim, flinch, lag, carriage)
     const withAdd = (q: THREE.Quaternion | null, p: number, y: number, r: number) => q ? q.clone().premultiply(rot(Z, r)).premultiply(rot(Y, y)).premultiply(rot(X, p)) : null;
     const skLean = this.skW * (0.24 + 0.36 * this.tuck), skTwist = this.skW * skSway * 0.14 * (1 - 0.6 * this.tuck);
-    const Ds = Dh.clone().multiply(rot(X, this.lean.y * 0.5 + aimP * 0.2 + fP * 0.6 + breath + this.cast * 0.1 + stance * 1.2 + (hs ? hs.imp * 0.16 + hs.lean : 0) + (charging ? 0.38 : 0) + lagPitch * 0.3 + carriage * 0.4 + this.kick.x * 0.06 + upright + skLean))
-      .multiply(rot(Y, -(this.hipYaw + hipSway + hTw * 0.22) * 0.45 + twist * 0.4 + (hTw + pTw) * 0.4 + lagYaw * 0.35 + skTwist)).multiply(rot(Z, fR - wsh * 0.04 - skSway * 0.06 * this.skW));
-    blendD(Ds, withAdd(cq('spine'), aimP * 0.2 + fP * 0.6 + lagPitch * 0.3 + carriage * 0.4 + this.kick.x * 0.06 + upright, lagYaw * 0.35, fR - wsh * 0.04), wTorso);
+    const Ds = Dh.clone().multiply(rot(X, this.lean.y * 0.5 + aimP * 0.2 + fP * 0.6 + breath + this.cast * 0.1 + stance * 1.2 + (hs ? hs.imp * 0.16 + hs.lean : 0) + (charging ? 0.38 : 0) + lagPitch * 0.3 + carriage * 0.4 + this.kick.x * 0.06 + upright + skLean + leanP * 0.6))
+      .multiply(rot(Y, -(this.hipYaw + hipSway + hTw * 0.22) * 0.45 + twist * 0.4 + (hTw + pTw) * 0.4 + lagYaw * 0.35 + skTwist)).multiply(rot(Z, fR - wsh * 0.04 - skSway * 0.06 * this.skW + leanR * 0.5));
+    blendD(Ds, withAdd(cq('spine'), aimP * 0.2 + fP * 0.6 + lagPitch * 0.3 + carriage * 0.4 + this.kick.x * 0.06 + upright + leanP * 0.7, lagYaw * 0.35 + pTw * 0.45, fR - wsh * 0.04 + leanR * 0.7), wTorso);
     if (this.bones.spine) this.applyDelta('spine', Ds);
-    const Dc = Ds.clone().multiply(rot(X, aimP * 0.3 + fP * 0.4 - this.recoil * 0.9 + breath + lagPitch * 0.7 + carriage * 0.6 + this.kick.x * 0.08 + upright * 0.6))
+    const Dc = Ds.clone().multiply(rot(X, aimP * 0.3 + fP * 0.4 - this.recoil * 0.9 + breath + lagPitch * 0.7 + carriage * 0.6 + this.kick.x * 0.08 + upright * 0.75 + leanP * 0.4))
       .multiply(rot(Y, -(this.hipYaw + hipSway + hTw * 0.22) * 0.55 + twist * 0.6 - idleShift * 0.5 + (hTw + pTw) * 0.6 + (charging ? -0.35 : 0) + lagYaw * 0.65)).multiply(rot(Z, -wsh * 0.08));
-    blendD(Dc, withAdd(cq('chest'), aimP * 0.5 + fP - this.recoil * 0.9 + lagPitch * 0.7 + carriage * 0.6 + this.kick.x * 0.08 + upright * 0.6, lagYaw * 0.65, -wsh * 0.08), wTorso);
+    blendD(Dc, withAdd(cq('chest'), aimP * 0.5 + fP - this.recoil * 0.9 + lagPitch * 0.7 + carriage * 0.6 + this.kick.x * 0.08 + upright * 0.75 + leanP, lagYaw * 0.65 + pTw, -wsh * 0.08 + leanR), wTorso);
     this.applyDelta('chest', Dc);
     const Dn = Dc.clone().multiply(rot(X, aimP * 0.2));
-    blendD(Dn, withAim(cq('neck'), aimP * 0.7 + fP), wTorso);
+    blendD(Dn, withAdd(cq('neck'), aimP * 0.7 + fP + leanP * 0.6, pTw * 0.5, leanR * 0.5), wTorso);
     if (this.bones.neck) this.applyDelta('neck', Dn);
     // the head keeps the eyes on the aim, glances around when idle, follows a hit through, tucks on a hard landing,
     // and looks back up out of a swoop
@@ -1323,12 +1410,12 @@ export class Animator {
     const rebornTilt = s.rebirth !== undefined && s.rebirth < 2.4 ? -0.45 * Math.min(1, Math.max(0, (s.rebirth - 0.6) / 0.4)) * (s.rebirth < 1.9 ? 1 : Math.max(0, 1 - (s.rebirth - 1.9) / 0.5)) : 0;
     const headP = -lagPitch * 0.9 - carriage * 0.8 + (PERF ? this.landDip * 2.5 : 0) + headFollow - this.tilt.pitch * 0.55 - upright * 1.3 + rebornTilt;
     const Dhd = Dn.clone().multiply(rot(Y, look - twist * 0.5 - (hTw + pTw) * 0.85 - lagYaw * 0.95)).multiply(rot(X, aimP * 0.3 + this.recoil * 0.3 + Math.sin(s.time * 0.7) * 0.02 + headP));
-    blendD(Dhd, withAdd(cq('head'), aimP + this.recoil * 0.3 + fP + headP, -lagYaw * 0.95, 0), wTorso);
+    blendD(Dhd, withAdd(cq('head'), aimP + this.recoil * 0.3 + fP + headP, -lagYaw * 0.95, leanR * 0.2), wTorso);
     // head stabilisation (Overwatch keeps the eyes level with the aim while the body leans into the run): whatever pitch
     // the lean, the clip and the spine chain left on the head, most of it is taken back out on the move - the run's lean
     // put the head 20-30 deg down and the bangs over the eyes. Intended head motion stays: the aim, a landing tuck, a
     // hit's follow-through, recoil
-    const stabW = PERF && !s.dead && !s.climb ? 0.85 * this.moveBlend : 0;
+    const stabW = PERF && !s.dead && !s.climb ? Math.max(0.85 * this.moveBlend, clamp01(dgE) * (1 - oneShot) * 0.8) : 0;
     if (stabW > 0.01 || Math.abs(this.headStab) > 1e-3) {
       const fwd = _v.set(0, 0, 1).applyQuaternion(Dhd);
       const want = aimP + this.recoil * 0.3 + fP + (PERF ? this.landDip * 2.5 : 0) + headFollow - lagPitch * 0.9;
@@ -1352,7 +1439,7 @@ export class Animator {
         // the clip's knee direction (off the hip-ankle line) steers the IK bend: deep crouches, rolls, kneeling deaths
         const P = L.pose.p, a = P[RT_INDEX[`thigh_${L_}` as RtBone]], k = P[RT_INDEX[`shin_${L_}` as RtBone]], f = P[RT_INDEX[`foot_${L_}` as RtBone]];
         const af = f.clone().sub(a).normalize(), kd = k.clone().sub(a); kd.addScaledVector(af, -kd.dot(af));
-        if (kd.lengthSq() > 1e-6) pole.lerp(kd.normalize(), wLegs).normalize();
+        if (kd.lengthSq() > 1e-6) pole.lerp(kd.normalize().applyAxisAngle(Y, legYaw), wLegs * (1 - clamp01(dgL))).normalize();
       }
       const [ud, ld] = this.ik(hipJ, ft, this.thigh, this.shin, pole);
       const Dt = this.aimBone(`thigh_${L_}` as BoneName, ud);
@@ -1360,11 +1447,13 @@ export class Animator {
       this.aimBone(`shin_${L_}` as BoneName, ld);
       void Dt;
       // feet stay level with the ground, toes pitch a little during swing
-      const toe = (this.foot[i].y - this.footY) / Math.max(1e-3, this.legLen) * -1.2;
-      this.applyDelta(`foot_${L_}` as BoneName, blendD(rot(X, toe).premultiply(rot(Y, hipSway * 0.3)), cq(`foot_${L_}` as RtBone), wLegs));
+      const toe = this.footPitch[i] !== 0 ? this.footPitch[i] : (this.foot[i].y - this.footY) / Math.max(1e-3, this.legLen) * -1.2;
+      const Df = blendD(rot(X, toe).premultiply(rot(Y, hipSway * 0.3 + this.hipYaw * 0.8)), cq(`foot_${L_}` as RtBone), wLegs * (1 - clamp01(dgL)));
+      this.applyDelta(`foot_${L_}` as BoneName, Df);
     }
     // ---------------- arms
-    const armSwing = Math.sin(this.phase * 2 * Math.PI) * (heavy ? 0.25 : 0.4) * this.moveBlend * Math.min(1, speed / 5 + 0.3);
+    // (an arm is furthest forward as the opposite foot lands: phase 0 is the left touch-down)
+    const armSwing = -Math.cos((this.phase - 0.04) * 2 * Math.PI) * (heavy ? 0.25 : 0.4) * this.moveBlend * Math.min(1, speed / 5 + 0.3);
     const carry = s.hero ? HELD[s.hero] : undefined;             // a held blade / bow (HeldProps)
     const aimDir = new THREE.Vector3(0, Math.sin(s.pitch), Math.cos(s.pitch)).normalize();
     // a tilted body (a swoop) still aims where the camera looks: undo the whole-body tilt on the aim line
@@ -1374,10 +1463,15 @@ export class Animator {
       const S = i === 0 ? 'L' : 'R', side = i === 0 ? 1 : -1;
       const ua = `upperarm_${S}` as BoneName, fa = `forearm_${S}` as BoneName;
       if (!this.bones[ua] || !this.bones[fa]) continue;
-      const cu = L && L.pose.w[RT_INDEX[ua as RtBone]] && L.pose.w[RT_INDEX[fa as RtBone]] ? poseDir(L.pose, ua as RtBone, fa as RtBone) : null;
-      const cl = L && L.pose.w[RT_INDEX[fa as RtBone]] && L.pose.w[RT_INDEX[`hand_${S}` as RtBone]] ? poseDir(L.pose, fa as RtBone, `hand_${S}` as RtBone) : null;
+      const cu = L && L.pose.w[RT_INDEX[ua as RtBone]] && L.pose.w[RT_INDEX[fa as RtBone]] ? poseDir(L.pose, ua as RtBone, fa as RtBone).applyAxisAngle(Y, turn) : null;
+      const cl = L && L.pose.w[RT_INDEX[fa as RtBone]] && L.pose.w[RT_INDEX[`hand_${S}` as RtBone]] ? poseDir(L.pose, fa as RtBone, `hand_${S}` as RtBone).applyAxisAngle(Y, turn) : null;
       if (carry?.chains) { this.gunOrbit[i] = null; this.chainExt[i] = 0; }     // the blade back in the fist unless a branch below flings it
       const shoulder = R[ua].p.clone().sub(R.chest.p).applyQuaternion(Dc).add(R.chest.p).add(hipsOff);
+      // the clavicle drives a strike and reaches with a dodge: the whole shoulder comes forward, not only the arm
+      const cn = `shoulder_${S}` as BoneName, jab = i === 0 && punching && this.punchW > 0.01;
+      const protract = PERF && this.bones[cn] && R[cn] ? (jab ? 0.32 * Math.max(0, this.punchExt) * this.punchW : 0) : 0;
+      const Dcl = protract > 0.001 ? rot(Y, -side * protract).multiply(Dc) : null;
+      if (Dcl) shoulder.copy(R[cn].p).sub(R.chest.p).applyQuaternion(Dc).add(R.chest.p).add(hipsOff).add(_v3.copy(R[ua].p).sub(R[cn].p).applyQuaternion(Dcl));
       const l1 = R[ua].p.distanceTo(R[fa].p), l2 = R[fa].p.distanceTo((R[`hand_${S}` as BoneName] ?? R[fa]).p) || l1;
       // relaxed pose: rest direction pulled 25% toward straight down, swung with the gait
       const restD = R[ua].dir.clone().applyQuaternion(Dc);
@@ -1394,7 +1488,7 @@ export class Animator {
       if (s.angel && (s.flying || s.gliding)) relaxed.lerp(new THREE.Vector3(side * 0.55, -0.8, -0.15), 0.35 * Math.max(this.flyBlend, s.gliding ? 1 : 0)).normalize();
       // weapon-ready stance: elbows forward, hands up in front of the body; relaxes into arm swing at full sprint
       // angelic medic: arms stay low and relaxed (the held feather-blades hang at her sides) instead of a weapon guard
-      const readyW = (1 - 0.7 * run) * (1 - this.airBlend * 0.5) * (heavy ? 0.45 : 0.72) * (flyer && s.flying ? 0.35 : 1) * (s.angel ? 0.12 : 1);
+      const readyW = (1 - 0.5 * run) * (1 - 0.7 * (L ? L.sprint : 0)) * (1 - this.airBlend * 0.5) * (heavy ? 0.45 : 0.72) * (flyer && s.flying ? 0.35 : 1) * (s.angel ? 0.12 : 1);
       relaxed.lerp(new THREE.Vector3(side * 0.3, -0.72, 0.62).applyQuaternion(Dc).normalize(), readyW).normalize();
       this.readyW = readyW;
       // attack / cast: reach along the aim line (right arm leads primaries, both for casts)
@@ -1451,9 +1545,10 @@ export class Animator {
       } else if (i === 0 && charging) {
         over = { hand: shoulder.clone().add(new THREE.Vector3(-0.15, 0.05, 0.75).multiplyScalar(l1 + l2)), w: 1 };
       } else if (i === 0 && this.punchW > 0.01 && armAct < 0.3) {
-        const hand = shoulder.clone().addScaledVector(aimDir, (l1 + l2) * (0.35 + 0.63 * Math.max(this.punchExt, -0.35)));
-        hand.x += -side * (l1 + l2) * 0.12; hand.y -= 0.05 * (l1 + l2);
-        over = { hand, w: this.punchW };
+        // the strike travels in the aim's frame, not the turning chest's: whatever the body does, the fist goes at the target
+        const [hx, hy, hz] = strikeHand(strike, jt);
+        const hand = shoulder.clone().add(new THREE.Vector3(hx, hy, hz).multiplyScalar(l1 + l2).applyQuaternion(rot(X, -s.pitch)));
+        over = { hand, w: this.punchW, pole: strike === 'straight' ? undefined : new THREE.Vector3(1, -0.15, -0.35) };
       } else if (i === 1 && s.hero === 'hayate' && !s.melee && this.guardW < 0.02 && (s.attackKind === 'primary' || s.attackKind === 'secondary') && s.attackAge < 0.5) {
         // Hayate's throws (Genji's, docs/research/genji_shuriken_study.md): a shuriken is a short straight thrust of the
         // throwing arm along the aim from the hip, snapped back for the next; the fan loads across the body and whips
@@ -1573,6 +1668,11 @@ export class Animator {
         over = { hand, w: 1, pole: new THREE.Vector3(side * 0.9, -0.6, -0.5) };
       } else if (s.angel) {
         over = this.angelArm(i, side, shoulder, l1 + l2, s, idleW, run);
+      } else if (dgL > 0.03 && armAct < 0.3 && this.atk < 0.05 && !hs) {
+        // thrown into the dodge: the leading arm guards across the chest, the other sweeps back along the way it came
+        const Lr = l1 + l2, along = dg.x * side + (Math.abs(dg.x) > 0.5 ? 0 : i === 0 ? 0.6 : -0.6), lead = along > 0;
+        const g = lead ? new THREE.Vector3(-side * 0.12, -0.2, 0.52) : new THREE.Vector3(side * 0.42 - dg.x * 0.35, -0.5, -0.2 - dg.z * 0.35);
+        over = { hand: shoulder.clone().add(g.multiplyScalar(Lr).applyQuaternion(Dc)), w: clamp01(dgL), pole: new THREE.Vector3(side * 0.8, -0.6, lead ? 0 : -0.5) };
       } else if (carry && this.moveBlend > 0.05) {
         // a blade or a bow carried on the move: the sword hand low and back (the blade trailing, a samurai's run),
         // the bow hand low at the side, bow upright - instead of pumping the weapon through the arm swing. Any attack
@@ -1580,7 +1680,7 @@ export class Animator {
         const it = i === 0 ? carry.L : carry.R;
         if (it && it.kind !== 'arrow') {
           const Lr = l1 + l2, busy = Math.min(1, Math.max(this.atk, this.cast, s.charging ? 1 : 0) * 1.6);
-          const local = it.kind === 'blade' ? new THREE.Vector3(side * 0.3, -0.76, -0.3) : new THREE.Vector3(side * 0.36, -0.8, 0.06);
+          const local = it.kind === 'blade' ? new THREE.Vector3(side * 0.34, -0.78, 0.12) : new THREE.Vector3(side * 0.36, -0.8, 0.2);
           const hand = shoulder.clone().add(local.multiplyScalar(Lr).applyQuaternion(Dc));
           hand.z += armSwing * side * 0.05 * Lr;
           const w = this.moveBlend * (1 - busy);
@@ -1592,7 +1692,7 @@ export class Animator {
       // clip arms: a one-shot (combo hit, punch, cast) owns them; idle / locomotion arms give way to the weapon guard
       const wArm = over ? 0 : armAct + (1 - armAct) * (L ? L.armsLoco * cw : 0) * (1 - readyW * 0.8) * (1 - Math.min(1, act));
       const put = (n: BoneName, dir: THREE.Vector3, c: THREE.Vector3 | null) => this.aimBone(n, c && wArm > 0 ? dir.clone().lerp(c, wArm).normalize() : dir);
-      if (this.bones[`shoulder_${S}` as BoneName]) this.applyDelta(`shoulder_${S}` as BoneName, blendD(Dc.clone(), cq(`shoulder_${S}` as RtBone), wArm));
+      if (this.bones[`shoulder_${S}` as BoneName]) this.applyDelta(`shoulder_${S}` as BoneName, Dcl ?? blendD(Dc.clone(), cq(`shoulder_${S}` as RtBone), wArm));
       if (over) {
         const [u, l] = this.ik(shoulder, over.hand, l1, l2, over.pole ?? new THREE.Vector3(side * 0.5, -1, -0.4));
         this.aimBone(ua, relaxed.clone().lerp(u, over.w).normalize());
@@ -1744,6 +1844,7 @@ export class Animator {
       }
       if (s.grind) { rT += -s.grind * 0.42; pT += 0.16; k = 70; d = 10; }
       else if (s.skate && s.grounded) { pT += clampA(lvz * s.scale / 8, 1) * 0.14; rT += -clampA(lvx * s.scale / 8, 1) * 0.12 + Math.sin(this.phase * Math.PI * 1.1) * 0.05 * this.moveBlend; }
+      if (Math.abs(dgE) > 0.01 && !s.angel) { pT += thrP * 0.55; rT += -thrR * 0.6; k = 480; d = 32; }
       if (!PERF) { pT = 0; rT = 0; }
       this.tilt.pitch = spring(this.tiltP, pT, k, d, dt); this.tilt.roll = spring(this.tiltR, rT, k, d, dt);
     }

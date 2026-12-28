@@ -167,9 +167,12 @@ describe('library', () => {
       expect(b.reduce((s, e) => s + e.w, 0)).toBeCloseTo(1, 3);
     }
     const diag = lib.blend(Math.PI / 4, lib.gaits[1].speed);
-    expect(diag.length).toBe(2);
-    expect(diag.map(e => e.clip.name).sort()).toEqual(['Jog_Fwd_Loop', 'Jog_Left_Loop']);
-    expect(diag[0].w).toBeCloseTo(0.5, 1);
+    // orientation warping: halfway to the strafe the legs run the straight loop, turned the whole 45 degrees
+    expect(diag.map(e => e.clip.name)).toEqual(['Jog_Fwd_Loop']);
+    expect(diag[0].yaw).toBeCloseTo(Math.PI / 4, 1);
+    const near = lib.blend(1.18, lib.gaits[1].speed);
+    expect(near.map(e => e.clip.name).sort()).toEqual(['Jog_Fwd_Loop', 'Jog_Left_Loop']);
+    expect(near.reduce((s, e) => s + e.w, 0)).toBeCloseTo(1, 3);
     const between = lib.blend(0, (lib.gaits[1].speed + lib.gaits[2].speed) / 2);
     expect(between.map(e => e.clip.name).sort()).toEqual(['Jog_Fwd_Loop', 'Sprint_Loop']);
   });
@@ -294,7 +297,7 @@ describe('library', () => {
     expect(finite(an)).toBe(true);
   });
 
-  it('abilities map to parkour / roll clips; quick melee plays the punch', () => {
+  it('abilities map to parkour / roll clips; the quick melee is the animator\'s own strike', () => {
     const { an } = hero('haruto');
     an.useClips(lib, 0);
     an.update(state({ time: 1, castAge: 9 }));
@@ -303,7 +306,11 @@ describe('library', () => {
     const b = hero('raijin'); b.an.useClips(lib, 0);
     b.an.update(state({ time: 1 }));
     b.an.update(state({ time: 1.02, attackAge: 0, attackKind: 'punch' }));
-    expect(b.an.clip?.action).toBe('punch');
+    expect(b.an.clip?.action).toBe('');
+    const ahead = () => { b.m.updateMatrixWorld(true); return b.an.bones.hand_L!.getWorldPosition(new THREE.Vector3()).z; };
+    const z0 = ahead();
+    for (let f = 1; f <= 5; f++) b.an.update(state({ time: 1.02 + f / 60, attackAge: f / 60, attackKind: 'punch' }));
+    expect(ahead() - z0).toBeGreaterThan(0.25);
   });
 
   it('mechs, drones and the hammer stay procedural', () => {

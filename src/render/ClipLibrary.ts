@@ -16,6 +16,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { RT, RT_INDEX, type RtBone } from './Rig';
 import { bakeClips, analyse, type PoseClip } from './Retarget';
 import { FULL } from '../edition';
+import { strafeShare } from './CombatMotion';
 
 export type Slot = 'idle' | 'jump_start' | 'jump_loop' | 'land' | 'death' | 'hit' | 'punch' | 'melee' | 'roll' | 'dash'
   | 'slide' | 'vault' | 'flip' | 'cast' | 'throw' | 'stun' | 'shoot' | 'block' | 'reload';
@@ -30,6 +31,10 @@ export interface Manifest {
   heroes?: Record<string, Partial<Record<Slot, string[]>>>;
   /** clip name -> [start, end] seconds: a hand-picked active window (otherwise found automatically, see trimAction) */
   trim?: Record<string, [number, number]>;
+  /** gait name -> its clips, listed by hand (replaces the name-derived set of that gait) */
+  gaits?: Record<string, string[]>;
+  /** the forward loop a sprint changes to */
+  sprint?: string;
 }
 
 const GAIT_ORDER = ['walk', 'jog', 'run', 'sprint'];
@@ -125,6 +130,17 @@ export function subClip(c: PoseClip, f0: number, f1: number): PoseClip {
 }
 
 const _ta = new THREE.Quaternion(), _tb = new THREE.Quaternion();
+/** the moment a swing lands: where the body's (smoothed) motion peaks, a frame on (clip seconds) */
+const contactMemo = new WeakMap<PoseClip, number>();
+export function contactTime(c: PoseClip): number {
+  let t = contactMemo.get(c);
+  if (t === undefined) {
+    const e = activity(c); let best = 0, at = 0;
+    for (let f = 1; f < c.frames * 0.8; f++) { const v = (e[f - 1] ?? 0) * 0.5 + e[f] + (e[f + 1] ?? 0) * 0.5; if (v > best) { best = v; at = f; } }
+    contactMemo.set(c, t = Math.min(c.duration, (at + 1) / c.fps));
+  }
+  return t;
+}
 /** per-frame motion activity: summed joint rotation since the previous frame (radians) */
 function activity(c: PoseClip): Float32Array {
   const e = new Float32Array(c.frames);
@@ -193,8 +209,14 @@ export function trimAction(c: PoseClip, slot: Slot, manual?: [number, number]): 
 /** one-shots that are a gesture into a key pose (trimmed to rise + short hold), not continuous full-body travel */
 const KEYPOSE: Set<Slot> = new Set(['cast', 'throw', 'punch', 'block', 'hit', 'shoot']);
 
-const angleOf = (c: PoseClip) => Math.atan2(c.travel[0], c.travel[1]);
 const angDiff = (a: number, b: number) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+/** a clip's travel direction, snapped to the nearest of the 8 compass directions when within SNAP of it: mocap feet drift a
+ *  few degrees sideways, and a pure forward input must not mix in a strafe */
+const SNAP = 0.3;
+const angleOf = (c: PoseClip) => {
+  const a = Math.atan2(c.travel[0], c.travel[1]), s = Math.round(a / (Math.PI / 4)) * (Math.PI / 4);
+  return Math.abs(a - s) < SNAP ? s : a;
+};
 
 // ---------------------------------------------------------------- library
 export class ClipLibrary {
@@ -205,14 +227,19 @@ export class ClipLibrary {
   casts = new Map<string, { clip: PoseClip; target?: number }>();
   /** per-hero slot overrides (manifest "heroes"), trimmed */
   heroSlots = new Map<string, Map<Slot, PoseClip[]>>();
+  /** the sprint's forward loop (null: the run just speeds up) */
+  sprint: PoseClip | null = null;
 
   constructor(public clips: PoseClip[], m: Manifest = {}) {
     const excluded = new Set(m.exclude ?? []);
     const pinned = new Set(Object.values(m.slots ?? {}).flat());
     const byGait = new Map<string, PoseClip[]>();
+    const gaitPinned = new Set([...Object.values(m.gaits ?? {}).flat(), ...(m.sprint ? [m.sprint] : [])]);
+    this.sprint = clips.find(c => c.name === m.sprint && c.loop && c.speed > 0.2) ?? null;
     for (const c of clips) {
-      if (excluded.has(c.name) || pinned.has(c.name)) continue;
+      if (excluded.has(c.name) || pinned.has(c.name) || gaitPinned.has(c.name)) continue;
       const g = gaitOf(c);
+      if (g && m.gaits?.[g]) continue;
       if (g) { if (!byGait.has(g)) byGait.set(g, []); byGait.get(g)!.push(c); continue; }
       const s = slotOf(c.name, c.loop);
       if (s) this.add(s, c);
@@ -237,6 +264,10 @@ export class ClipLibrary {
       const c = clips.find(x => x.name === name);
       if (c) this.casts.set(id, { clip: trimAction(c, 'cast', m.trim?.[name]), target });
       else console.warn('anim: cast clip not found', id, name);
+    }
+    for (const [g, names] of Object.entries(m.gaits ?? {})) {
+      const l = names.map(n => clips.find(c => c.name === n)).filter((c): c is PoseClip => !!c && c.loop && c.speed >= 0.2);
+      if (l.length) byGait.set(g, l); else console.warn('anim: gait lists no usable clip', g);
     }
     for (const [name, list] of byGait) {
       const set = [...list];
@@ -264,7 +295,7 @@ export class ClipLibrary {
    * 8-way / multi-gait blend: clip weights for travelling at `speed` (leg lengths / s) toward `angle` (canonical,
    * 0 = forward, +pi/2 = the character's left). Two gaits by speed x two neighbouring directions each.
    */
-  blend(angle: number, speed: number): { clip: PoseClip; w: number }[] {
+  blend(angle: number, speed: number): { clip: PoseClip; w: number; yaw: number }[] {
     const G = this.gaits;
     if (!G.length) return [];
     let g0 = 0, g1 = 0, k = 0;
@@ -273,11 +304,11 @@ export class ClipLibrary {
       while (g1 < G.length - 1 && G[g1].speed < speed) g1++;
       g0 = g1 - 1; k = (speed - G[g0].speed) / Math.max(1e-6, G[g1].speed - G[g0].speed);
     }
-    const out: { clip: PoseClip; w: number }[] = [];
+    const out: { clip: PoseClip; w: number; yaw: number }[] = [];
     const push = (g: Gait, w: number) => {
       if (w <= 1e-4) return;
       const cs = g.clips;
-      if (cs.length === 1) { out.push({ clip: cs[0], w }); return; }
+      if (cs.length === 1) { out.push({ clip: cs[0], w, yaw: 0 }); return; }
       // nearest clip on each side of the wanted direction, weighted by angular distance
       let lo: PoseClip | null = null, hi: PoseClip | null = null, dlo = -Infinity, dhi = Infinity;
       for (const c of cs) {
@@ -292,11 +323,18 @@ export class ClipLibrary {
         dlo = angDiff(angleOf(lo), angle); dhi = angDiff(angleOf(hi), angle);
         if (dlo > 0) dlo -= 2 * Math.PI; if (dhi < 0) dhi += 2 * Math.PI;
       }
-      if (lo === hi) { out.push({ clip: lo, w }); return; }
+      if (lo === hi) { out.push({ clip: lo, w, yaw: 0 }); return; }
       const span = dhi - dlo, u = span > 1e-6 ? -dlo / span : 0;
+      // a straight loop beside a strafe (a 4-way set): orientation warping - the straight loop turned toward the travel
+      const st = (c: PoseClip) => { const a = Math.abs(angleOf(c)); return a < 0.35 || a > Math.PI - 0.35; };
+      if (span > 0.9 && span < 1.75 && st(lo) !== st(hi)) {
+        const sLo = st(lo), k = strafeShare(sLo ? u : 1 - u), wl = sLo ? 1 - k : k;
+        out.push({ clip: lo, w: w * wl, yaw: -dlo }, { clip: hi, w: w * (1 - wl), yaw: -dhi });
+        return;
+      }
       // clips more than ~100 degrees apart blend poorly: favour the closer one
       const uu = span > 1.75 ? (u < 0.5 ? 0 : 1) * 0.3 + u * 0.7 : u;
-      out.push({ clip: lo, w: w * (1 - uu) }, { clip: hi, w: w * uu });
+      out.push({ clip: lo, w: w * (1 - uu), yaw: 0 }, { clip: hi, w: w * uu, yaw: 0 });
     };
     push(G[g0], 1 - k);
     if (g1 !== g0) push(G[g1], k);
@@ -313,8 +351,8 @@ export function animLibrary(): Promise<ClipLibrary | null> {
   // ?anim=procedural turns the library off; ?animdir=/some/dir/ loads another library (tests, pack previews)
   const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
   const dir = q?.get('animdir') ?? `${BASE}anim/`;
-  // the web edition stays light: procedural animation, no clip-library download (~9 MB)
-  libP = q?.get('anim') === 'procedural' || !FULL ? Promise.resolve(null) : loadLibrary(dir.endsWith('/') ? dir : dir + '/');
+  // the web edition loads its own small pack (public/anim/lite_*.glb: only CC0 and house-made clips, scripts/build-lite-anim.mjs)
+  libP = q?.get('anim') === 'procedural' ? Promise.resolve(null) : loadLibrary(dir.endsWith('/') ? dir : dir + '/', FULL ? 'manifest.json' : 'manifest.lite.json');
   return libP;
 }
 /** the library once loaded (null while loading, missing or disabled) */
@@ -322,10 +360,10 @@ export let animLib: ClipLibrary | null = null;
 /** tests / tools: install a library built in memory */
 export function setAnimLibrary(l: ClipLibrary | null) { animLib = l; libP = Promise.resolve(l); }
 
-export async function loadLibrary(dir: string): Promise<ClipLibrary | null> {
+export async function loadLibrary(dir: string, manifest = 'manifest.json'): Promise<ClipLibrary | null> {
   let m: Manifest;
   try {
-    const r = await fetch(`${dir}manifest.json`, { cache: 'no-cache' });
+    const r = await fetch(`${dir}${manifest}`, { cache: 'no-cache' });
     if (!r.ok) return null;
     m = await r.json();
   } catch { return null; }

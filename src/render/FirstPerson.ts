@@ -7,6 +7,7 @@
 //     fp_ult, fp_hit, fp_land. Played straight onto the hero's rig (same bone names: no retargeting).
 //  2. Procedural personality (below): hand targets per hero with recoil, slashes, bow draw, kunai throws, flame palms,
 //     reloads, casts, quick melee, plus movement bob, mouse sway and landing dip on top of either source.
+import { dodgeOf } from './CombatMotion';
 import * as THREE from 'three';
 import type { Actor } from '../game/Actor';
 import { CharacterView } from './CharacterView';
@@ -277,6 +278,7 @@ export class FirstPersonArms {
   private mixer: THREE.AnimationMixer | null = null;
   private clips = new Map<string, THREE.AnimationClip>();
   private playing: { name: string; action: THREE.AnimationAction } | null = null;
+  private dg = [0, 0]; private dgV = [0, 0]; private sprK = 0;
   private walk = 0; private swayX = 0; private swayY = 0; private dip = 0; private dipV = 0;
   /** an archer's aim-down (Yuzu's Hawk Eye), eased in ~150 ms like Freja's Take Aim */
   private aimK = 0;
@@ -389,6 +391,17 @@ export class FirstPersonArms {
     const ak = this.aimK * this.aimK * (3 - 2 * this.aimK);
     this.view.group.position.set(-(this.eye.x + off.x) * k - bob[0] - 0.035 * ak, -(this.eye.y + off.y) * k + bob[1] + 0.035 * ak, -(this.eye.z + off.z) * k);
     this.view.group.rotation.set(this.swayY * 0.6, this.swayX * 0.8, 0);
+    // a dodge: the hands trail the body, then swing past and settle; a sprint carries them lower, rolling with the steps
+    const dg = dodgeOf(a);
+    for (const [n, want] of [[0, dg ? dg.x : 0], [1, dg ? dg.z : 0]] as [number, number][]) {
+      this.dgV[n] += ((want - this.dg[n]) * (dg ? 420 : 170) - this.dgV[n] * (dg ? 30 : 15)) * dt; this.dg[n] += this.dgV[n] * dt;
+    }
+    const spr = Math.min(1, a.sv.sprint ?? 0) * (a.grounded ? 1 : 0.3) * Math.min(1, Math.max(0, (t - a.anim.attackAt) / 0.4));
+    this.sprK += (spr - this.sprK) * Math.min(1, dt * 9);
+    this.view.group.position.x -= this.dg[0] * 0.05;
+    this.view.group.position.z -= this.dg[1] * 0.045;
+    this.view.group.position.y -= Math.min(1, Math.hypot(this.dg[0], this.dg[1])) * 0.02 + this.sprK * (0.025 + 0.012 * Math.abs(Math.sin(this.walk)));
+    this.view.group.rotation.z += -this.dg[0] * 0.09 + this.sprK * 0.03 * Math.sin(this.walk);
     // Mirror Water (Hayate's deflect): each shot turned on the blade flicks the whole viewmodel toward where it came
     // from and rolls it that way, over both sources of motion (the guard itself is the authored fp_ability2 clip)
     const dfa = t - a.anim.deflectAt;

@@ -1,7 +1,7 @@
 // The web build is the lite edition (src/edition.ts): after `vite build`, drop what only the Windows app uses so the
 // site stays light and the full game stays a download. The desktop packager (desktop/build.mjs) runs `vite build`
 // itself and keeps everything.
-//   - anim/            the clip library and first-person clips (the web edition animates procedurally)
+//   - anim/            the clip library and first-person clips (the web edition keeps its own small pack: lite_*.glb)
 //   - env/pbr/, fx/    CC0 map surfaces + HDRIs and gunfire sprites (desktop rendering)
 //   - sfx/             the recorded sound bank and voice lines (the web edition synthesises its sounds) - except the
 //                      voice it does play: Minerva (sfx/vo/announcer) and Yuzu's Intro Guide lines (sfx/vo/yuzu/tut_*),
@@ -28,7 +28,7 @@ const rm = p => {
 };
 const each = (dir, test) => { const d = path.join(DIST, dir); if (fs.existsSync(d)) for (const f of fs.readdirSync(d)) if (test(f)) rm(path.join(d, f)); };
 
-rm(path.join(DIST, 'anim'));
+each('anim', f => !/^(lite_.*\.glb|manifest\.lite\.json)$/.test(f));
 // the bank minus the web edition's voice lines
 const SFX = path.join(DIST, 'sfx');
 const voiceOnly = (v, k) => v === 'announcer' || (v === 'yuzu' && k.startsWith('tut_'));

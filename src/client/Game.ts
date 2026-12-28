@@ -1,4 +1,5 @@
 // The in-browser game: owns the renderer, runs the fixed-step World, drives views, camera, FX, audio and HUD.
+import { dodgeOf } from '../render/CombatMotion';
 import * as THREE from 'three';
 import { FULL } from '../edition';
 import { Soundscape } from './Soundscape';
@@ -991,11 +992,12 @@ export class Game {
     return want;
   }
 
+  private dodgeRoll = 0; private dodgeV = 0;
   private updateCamera(dt: number, me: Actor | null) {
     const cam = this.camera;
     const shake = (this.fx?.shake ?? 0) * this.settings.access.cameraShake;
     // a sprint widens the view a little (up to SPRINT_FOV degrees at the full build-up) - the speed reads on screen
-    const zoomFov = me?.sv.zoom ? 38 : this.settings.fov * 0.75 + Game.SPRINT_FOV * (me?.sv.sprint ?? 0);
+    const zoomFov = me?.sv.zoom ? 38 : this.settings.fov * 0.75 + Game.SPRINT_FOV * (me?.sv.sprint ?? 0) + (me && dodgeOf(me) ? 5 : 0);
     cam.fov += (zoomFov - cam.fov) * Math.min(1, dt * 12); cam.updateProjectionMatrix();
     if (me) {
       if (this.view === 'first') {
@@ -1010,6 +1012,11 @@ export class Game {
       }
       const f = new THREE.Vector3(Math.sin(this.camYaw) * Math.cos(this.camPitch), Math.sin(this.camPitch), Math.cos(this.camYaw) * Math.cos(this.camPitch));
       cam.lookAt(cam.position.clone().add(f));
+      // a dodge tips the view into it and springs back past level (a couple of degrees; off with the camera-shake setting)
+      const dg = this.view === 'first' && me.alive ? dodgeOf(me) : undefined, dd = Math.min(dt, 0.033);
+      this.dodgeV += ((dg ? dg.x * 0.055 : 0) - this.dodgeRoll) * (dg ? 420 : 150) * dd - this.dodgeV * (dg ? 30 : 15) * dd;
+      this.dodgeRoll += this.dodgeV * dd;
+      cam.rotateZ(this.dodgeRoll * Math.min(1, this.settings.access.cameraShake));
     } else if (this.match?.world.mode === 'gallery' && this.showcaseCam) this.showcaseCam(cam, dt);
     else if (this.match?.world.mode === 'gallery') {
       // animation bench: slow orbit, close enough to read the rig
